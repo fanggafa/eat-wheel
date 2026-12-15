@@ -61,6 +61,28 @@ export function shuffle<T>(arr: T[]): T[] {
   return a
 }
 
+/** 六色马卡龙 class 名，供风味标签使用（与 style.css 里的 --candy-* 对应） */
+const CANDY_CLASSES = [
+  'tag--berry',
+  'tag--peach',
+  'tag--lemon',
+  'tag--mint',
+  'tag--sky',
+  'tag--taro',
+]
+
+/**
+ * 同一个标签永远拿到同一个颜色：按标签文字哈希取模。
+ * 这样「辣」在一百张卡片上都是同一个颜色，用户扫一眼就能认出。
+ */
+export function candyClass(tag: string): string {
+  let hash = 0
+  for (let i = 0; i < tag.length; i++) {
+    hash = (hash * 31 + tag.charCodeAt(i)) >>> 0
+  }
+  return CANDY_CLASSES[hash % CANDY_CLASSES.length]
+}
+
 export function pickRandom<T>(arr: T[]): T | undefined {
   if (!arr.length) return undefined
   return arr[Math.floor(Math.random() * arr.length)]

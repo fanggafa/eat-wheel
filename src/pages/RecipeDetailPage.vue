@@ -3,7 +3,7 @@ import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useRecipeStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, MEAL_ORDER } from '@/types'
-import { copyText, dishEmoji, normalizeUrl } from '@/utils/common'
+import { candyClass, copyText, dishEmoji, normalizeUrl } from '@/utils/common'
 import TopBar from '@/components/TopBar.vue'
 
 const route = useRoute()
@@ -73,7 +73,7 @@ onMounted(() => {
         <span class="hero__emoji">{{ dishEmoji(recipe.dishName) }}</span>
         <h2 class="hero__name">{{ recipe.dishName }}</h2>
         <div v-if="recipe.flavorTags.length || mealLabels.length" class="hero__tags">
-          <span v-for="t in recipe.flavorTags" :key="t" class="tag">{{ t }}</span>
+          <span v-for="t in recipe.flavorTags" :key="t" class="tag" :class="candyClass(t)">{{ t }}</span>
           <span v-for="m in mealLabels" :key="m" class="tag tag--primary">{{ m }}</span>
         </div>
       </section>
@@ -186,6 +186,6 @@ onMounted(() => {
 
 .delete {
   margin-top: 18px;
-  color: #c9483f;
+  color: var(--danger);
 }
 </style>

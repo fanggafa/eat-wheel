@@ -144,7 +144,7 @@ function apply(): void {
 .drawer-mask {
   position: fixed;
   inset: 0;
-  background: rgba(44, 38, 34, 0.4);
+  background: rgba(58, 47, 51, 0.34);
   z-index: 60;
   display: flex;
   align-items: flex-end;
@@ -154,12 +154,13 @@ function apply(): void {
   width: 100%;
   max-width: 520px;
   margin: 0 auto;
-  background: #fff;
+  background: var(--card);
   border-radius: 22px 22px 0 0;
   max-height: 82vh;
   display: flex;
   flex-direction: column;
   padding-bottom: var(--safe-bottom);
+  box-shadow: 0 -8px 30px rgba(201, 62, 96, 0.14);
 }
 
 .drawer__head {
@@ -177,7 +178,7 @@ function apply(): void {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: #f7f1ec;
+  background: var(--fill);
   color: var(--muted);
 }
 

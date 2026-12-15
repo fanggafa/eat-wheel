@@ -5,7 +5,7 @@ import WheelCanvas from '@/components/WheelCanvas.vue'
 import FilterDrawer from '@/components/FilterDrawer.vue'
 import { useDishStore, useLogStore, useRecipeStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, type Dish, type MealTime, type WheelFilters } from '@/types'
-import { currentMealTime, dishEmoji, pickRandom, shuffle } from '@/utils/common'
+import { candyClass, currentMealTime, dishEmoji, pickRandom, shuffle } from '@/utils/common'
 
 const router = useRouter()
 const dishStore = useDishStore()
@@ -189,7 +189,13 @@ onBeforeUnmount(() => {
         <div>
           <h2 class="result__name">{{ resultDish.name }}</h2>
           <p class="result__tags">
-            <span v-for="tag in [...resultDish.flavorTags, ...resultDish.categoryTags]" :key="tag" class="tag">{{ tag }}</span>
+            <span
+              v-for="tag in [...resultDish.flavorTags, ...resultDish.categoryTags]"
+              :key="tag"
+              class="tag"
+              :class="candyClass(tag)"
+              >{{ tag }}</span
+            >
           </p>
         </div>
       </div>
@@ -238,6 +244,11 @@ onBeforeUnmount(() => {
   font-size: 24px;
   font-weight: 800;
   letter-spacing: 0.5px;
+  /* 标题用树莓渐变文字，是整页唯一一处「彩色字」，作为视觉锚点 */
+  background: linear-gradient(120deg, #c93e60 0%, #e0805f 60%, #c9a13f 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .hero__sub {
@@ -251,11 +262,17 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #fff;
+  background: var(--card);
+  border: 1px solid rgba(249, 185, 200, 0.45);
   border-radius: 14px;
   padding: 11px 14px;
   box-shadow: var(--shadow);
   text-align: left;
+  transition: transform 0.12s ease;
+}
+
+.filter-bar:active {
+  transform: scale(0.99);
 }
 
 .filter-bar__label {
@@ -309,6 +326,8 @@ onBeforeUnmount(() => {
 .result {
   margin-top: 16px;
   animation: slideUp 0.25s ease;
+  /* 结果卡是「被抽中」的那张，用一圈树莓描边把它从普通卡片里区分出来 */
+  border: 1.5px solid rgba(249, 185, 200, 0.85);
 }
 
 .result__head {
@@ -321,8 +340,7 @@ onBeforeUnmount(() => {
   width: 46px;
   height: 46px;
   border-radius: 14px;
-  background: var(--primary-soft);
-  color: var(--primary-dark);
+  background: linear-gradient(135deg, var(--candy-berry) 0%, var(--candy-peach) 100%);
   display: flex;
   align-items: center;
   justify-content: center;

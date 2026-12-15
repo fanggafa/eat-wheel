@@ -105,21 +105,24 @@ onMounted(async () => {
 
 <style scoped>
 .hero {
-  background: linear-gradient(160deg, #ffe3cf 0%, #fff6ee 70%, #fff8f0 100%);
-  border-radius: var(--radius);
-  padding: 22px 18px;
+  /* 三色马卡龙斜切：树莓 → 蜜桃 → 奶油。
+     这里承担「打开就馋一下」的第一印象，所以是整页色彩最重的一块。 */
+  background: linear-gradient(130deg, #f9b9c8 0%, #ffd3b6 48%, #fff3e6 100%);
+  border-radius: 20px;
+  padding: 24px 18px;
   margin-bottom: 14px;
+  box-shadow: 0 10px 26px rgba(201, 62, 96, 0.16);
 }
 
 .hero__greeting {
   font-size: 21px;
   font-weight: 800;
-  color: #7a3b12;
+  color: var(--candy-berry-ink);
 }
 
 .hero__desc {
   font-size: 13px;
-  color: #a3724f;
+  color: #6d4a3a;
   margin-top: 6px;
   line-height: 1.6;
 }
@@ -134,6 +137,19 @@ onMounted(async () => {
 .stat {
   padding: 14px 8px;
   text-align: center;
+}
+
+/* 三张统计卡各取一种糖果色，一眼分得开，又不会像三张彩色海报 */
+.stat:nth-child(1) {
+  background: linear-gradient(150deg, #fff5f7 0%, #ffffff 70%);
+}
+
+.stat:nth-child(2) {
+  background: linear-gradient(150deg, #fff8ee 0%, #ffffff 70%);
+}
+
+.stat:nth-child(3) {
+  background: linear-gradient(150deg, #f2fbf6 0%, #ffffff 70%);
 }
 
 .stat__num {
@@ -156,6 +172,8 @@ onMounted(async () => {
   gap: 12px;
   margin-bottom: 14px;
   transition: transform 0.12s ease;
+  border: 1.5px dashed rgba(201, 62, 96, 0.32);
+  background: linear-gradient(120deg, #fff6f8 0%, #fffdf8 100%);
 }
 
 .add-card:active {
@@ -167,7 +185,7 @@ onMounted(async () => {
   width: 46px;
   height: 46px;
   border-radius: 14px;
-  background: var(--primary-soft);
+  background: linear-gradient(135deg, var(--candy-berry) 0%, var(--candy-lemon) 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -195,7 +213,7 @@ onMounted(async () => {
 
 .add-card__arrow,
 .menu__arrow {
-  color: #c9bdb3;
+  color: #d9c3c9;
   font-size: 20px;
   line-height: 1;
 }

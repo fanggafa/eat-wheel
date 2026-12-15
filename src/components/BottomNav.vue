@@ -33,8 +33,8 @@ const tabs = [
   margin: 0 auto;
   height: calc(var(--nav-height) + var(--safe-bottom));
   padding-bottom: var(--safe-bottom);
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(10px);
+  background: rgba(255, 253, 251, 0.94);
+  backdrop-filter: blur(14px) saturate(1.4);
   border-top: 1px solid var(--border);
   display: flex;
   z-index: 40;
@@ -60,13 +60,17 @@ const tabs = [
 .nav__icon {
   font-size: 19px;
   line-height: 1;
-  filter: grayscale(0.35);
+  filter: grayscale(0.45);
   transition: filter 0.15s, transform 0.15s;
 }
 
+/* 选中项底下垫一块马卡龙小圆角，让「当前在哪」一眼可见 */
 .nav__item--active .nav__icon {
   filter: none;
   transform: translateY(-1px);
+  background: var(--primary-soft);
+  border-radius: 10px;
+  padding: 1px 7px;
 }
 
 .nav__label {

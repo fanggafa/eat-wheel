@@ -40,7 +40,9 @@ function close(): void {
 <style scoped>
 .install {
   margin: 10px 12px 0;
-  background: #fff;
+  /* 安装条是「欢迎来玩」的语气，用最浅的一层糖果渐变，比纯白卡更有食欲 */
+  background: linear-gradient(120deg, #fff2f5 0%, #fff8ee 100%);
+  border: 1px solid rgba(249, 185, 200, 0.6);
   border-radius: 16px;
   box-shadow: var(--shadow);
   padding: 12px 14px;
@@ -69,7 +71,7 @@ function close(): void {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: #f7f1ec;
+  background: rgba(255, 255, 255, 0.75);
   color: var(--muted);
   font-size: 12px;
 }

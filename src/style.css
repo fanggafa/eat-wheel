@@ -1,16 +1,54 @@
+/* ============================================================================
+   今天吃什么 —— 马卡龙配色
+   ----------------------------------------------------------------------------
+   六色糖果底（树莓 / 蜜桃 / 柠檬 / 薄荷 / 海盐 / 香芋）+ 一种「墨」深文字色。
+   所有浅底上的文字都用深墨，绝不用白字压浅底 —— 马卡龙配色最容易翻车的地方
+   就是浅底白字，屏幕差一点就完全看不清。每对颜色的对比度断言在
+   `scripts/check-palette.mjs` 里，改色先跑 `npm run check:palette`。
+   ========================================================================== */
+
 :root {
-  --primary: #ff6b35;
-  --primary-dark: #e8551f;
-  --primary-soft: #fff0e8;
-  --bg: #fff8f0;
+  /* —— 主色：树莓玫红（用于白底上的文字 / 图标 / 强调，不用它当大色块） */
+  --primary: #c93e60;
+  --primary-dark: #a02c48;
+  --primary-soft: #ffe8ee;
+
+  /* —— 六色马卡龙（浅糖果底 + 同族深墨字，成对使用） */
+  --candy-berry: #f9b9c8;
+  --candy-berry-ink: #8e2f46;
+  --candy-peach: #ffd3b6;
+  --candy-peach-ink: #8f411b;
+  --candy-lemon: #ffeaa7;
+  --candy-lemon-ink: #82600f;
+  --candy-mint: #b8e6ce;
+  --candy-mint-ink: #276341;
+  --candy-sky: #c3e0f7;
+  --candy-sky-ink: #2a5f8f;
+  --candy-taro: #dcd0f5;
+  --candy-taro-ink: #5f4b93;
+
+  /* —— 底色与文字 */
+  --bg: #fff9f5;
   --card: #ffffff;
-  --text: #2c2622;
-  --muted: #8d837c;
-  --border: #f1e7de;
-  --shadow: 0 6px 22px rgba(180, 90, 40, 0.1);
+  --nav: #fffdfb;
+  --fill: #fdf1f4;
+  --text: #3a2f33;
+  --muted: #7a6b72;
+  /* 次级但必须读得清的文字（chip 文字、步骤正文）。
+     --muted 压在 --fill 上只有 4.57:1，勉强过线但发灰，这一档专门用来替代它。 */
+  --ink-soft: #5c4b52;
+  --border: #f6e7ea;
+  --danger: #c0392f;
+
+  /* —— 形状与间距 */
+  --shadow: 0 6px 22px rgba(201, 62, 96, 0.1);
+  --shadow-lift: 0 10px 28px rgba(201, 62, 96, 0.16);
   --radius: 16px;
   --nav-height: 58px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* —— 主按钮用的糖果渐变（浅底 + 深墨字，不用白字） */
+  --btn-candy: linear-gradient(135deg, #f9b9c8 0%, #ffd3b6 100%);
 }
 
 * {
@@ -31,9 +69,16 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* 页面底：三团极淡的糖霜，让大面积浅底不显得死白。
+   透明度压到 .35 以下，避免抢走内容的视觉重心。 */
 body {
   min-height: 100vh;
   overflow-x: hidden;
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(249, 185, 200, 0.35), transparent 42%),
+    radial-gradient(circle at 88% 4%, rgba(255, 234, 167, 0.32), transparent 40%),
+    radial-gradient(circle at 50% 100%, rgba(195, 224, 247, 0.3), transparent 46%);
+  background-attachment: fixed;
 }
 
 #app {
@@ -95,10 +140,13 @@ ul {
 
 .card {
   background: var(--card);
+  border: 1px solid rgba(249, 185, 200, 0.35);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 16px;
 }
+
+/* —— 按钮 ---------------------------------------------------------------- */
 
 .btn {
   display: inline-flex;
@@ -107,8 +155,8 @@ ul {
   gap: 6px;
   border-radius: 12px;
   padding: 11px 18px;
-  font-weight: 600;
-  transition: transform 0.12s ease, background 0.15s ease, opacity 0.15s ease;
+  font-weight: 700;
+  transition: transform 0.12s ease, filter 0.15s ease, opacity 0.15s ease;
   user-select: none;
 }
 
@@ -116,13 +164,15 @@ ul {
   transform: scale(0.96);
 }
 
+/* 主按钮：糖果渐变 + 深墨字（白字压浅粉对比度只有 2.1，不能用） */
 .btn--primary {
-  background: var(--primary);
-  color: #fff;
+  background: var(--btn-candy);
+  color: var(--candy-berry-ink);
+  box-shadow: 0 6px 16px rgba(201, 62, 96, 0.22);
 }
 
 .btn--primary:active {
-  background: var(--primary-dark);
+  filter: brightness(0.96);
 }
 
 .btn--soft {
@@ -131,7 +181,7 @@ ul {
 }
 
 .btn--ghost {
-  background: #f7f1ec;
+  background: var(--fill);
   color: var(--text);
 }
 
@@ -150,17 +200,19 @@ ul {
   cursor: not-allowed;
 }
 
+/* —— 药丸筛选 chip -------------------------------------------------------- */
+
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 6px 12px;
   border-radius: 999px;
-  background: #f7f1ec;
-  color: var(--muted);
+  background: var(--fill);
+  color: var(--ink-soft);
   font-size: 13px;
   border: 1px solid transparent;
-  transition: background 0.15s, color 0.15s, transform 0.12s;
+  transition: background 0.15s, color 0.15s, transform 0.12s, border-color 0.15s;
 }
 
 .chip:active {
@@ -170,8 +222,8 @@ ul {
 .chip--active {
   background: var(--primary-soft);
   color: var(--primary-dark);
-  border-color: rgba(255, 107, 53, 0.35);
-  font-weight: 600;
+  border-color: rgba(201, 62, 96, 0.35);
+  font-weight: 700;
 }
 
 .chips {
@@ -180,12 +232,14 @@ ul {
   gap: 8px;
 }
 
+/* —— 小标签 --------------------------------------------------------------- */
+
 .tag {
   display: inline-block;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #f7f1ec;
-  color: var(--muted);
+  background: var(--fill);
+  color: var(--ink-soft);
   font-size: 11px;
   line-height: 1.6;
 }
@@ -194,6 +248,39 @@ ul {
   background: var(--primary-soft);
   color: var(--primary-dark);
 }
+
+/* 马卡龙标签：浅糖果底 + 同族深墨字，用于展现菜品风味 */
+.tag--berry {
+  background: var(--candy-berry);
+  color: var(--candy-berry-ink);
+}
+
+.tag--peach {
+  background: var(--candy-peach);
+  color: var(--candy-peach-ink);
+}
+
+.tag--lemon {
+  background: var(--candy-lemon);
+  color: var(--candy-lemon-ink);
+}
+
+.tag--mint {
+  background: var(--candy-mint);
+  color: var(--candy-mint-ink);
+}
+
+.tag--sky {
+  background: var(--candy-sky);
+  color: var(--candy-sky-ink);
+}
+
+.tag--taro {
+  background: var(--candy-taro);
+  color: var(--candy-taro-ink);
+}
+
+/* —— 表单 ---------------------------------------------------------------- */
 
 .field {
   display: flex;
@@ -212,16 +299,17 @@ ul {
 .textarea {
   width: 100%;
   border: 1px solid var(--border);
-  background: #fff;
+  background: var(--nav);
   border-radius: 12px;
   padding: 10px 12px;
   outline: none;
-  transition: border-color 0.15s;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .input:focus,
 .textarea:focus {
-  border-color: var(--primary);
+  border-color: var(--candy-berry);
+  box-shadow: 0 0 0 3px rgba(249, 185, 200, 0.35);
 }
 
 .textarea {
@@ -229,6 +317,8 @@ ul {
   resize: vertical;
   line-height: 1.6;
 }
+
+/* —— 杂项 ---------------------------------------------------------------- */
 
 .empty {
   text-align: center;
@@ -286,5 +376,15 @@ ul {
   to {
     transform: translateY(0);
     opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

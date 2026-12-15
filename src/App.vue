@@ -30,7 +30,12 @@ function refreshApp(): void {
     <InstallPrompt v-if="showNav" />
 
     <router-view v-slot="{ Component }">
-      <component :is="Component" :key="route.fullPath" />
+      <!--
+        key 用 path 而不是 fullPath：fullPath 会把 query 也算进身份，
+        于是 /pool?add=1 里 replace 掉 query 时整页重挂载，刚打开的加菜表单被瞬间关掉。
+        不同 query 的差异由各页面自己 watch route.query 处理。
+      -->
+      <component :is="Component" :key="route.path" />
     </router-view>
 
     <BottomNav v-if="showNav" />
@@ -59,7 +64,7 @@ function refreshApp(): void {
   left: 50%;
   bottom: calc(var(--nav-height) + var(--safe-bottom) + 78px);
   transform: translateX(-50%);
-  background: rgba(44, 38, 34, 0.9);
+  background: rgba(58, 47, 51, 0.93);
   color: #fff;
   padding: 10px 18px;
   border-radius: 999px;
@@ -88,7 +93,7 @@ function refreshApp(): void {
   right: 0;
   max-width: 520px;
   margin: 0 auto;
-  background: #2c2622;
+  background: var(--text);
   color: #fff;
   padding: 10px 14px;
   display: flex;
@@ -107,7 +112,7 @@ function refreshApp(): void {
 }
 
 .update-banner__later {
-  color: #d8cfc8;
+  color: #e6d6da;
   font-size: 13px;
   padding: 6px;
 }

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRecipeStore, useUiStore } from '@/stores'
-import { copyText, dishEmoji, normalizeUrl } from '@/utils/common'
+import { candyClass, copyText, dishEmoji, normalizeUrl } from '@/utils/common'
 
 const router = useRouter()
 const recipeStore = useRecipeStore()
@@ -171,7 +171,7 @@ onMounted(() => {
           <div class="recipe__main">
             <h2 class="recipe__name">{{ recipe.dishName }}</h2>
             <div class="recipe__tags">
-              <span v-for="t in recipe.flavorTags" :key="t" class="tag">{{ t }}</span>
+              <span v-for="t in recipe.flavorTags" :key="t" class="tag" :class="candyClass(t)">{{ t }}</span>
               <span v-for="m in recipe.mealTimes" :key="m" class="tag tag--primary">
                 {{ m === 'breakfast' ? '早餐' : m === 'lunch' ? '午餐' : m === 'dinner' ? '晚餐' : '加餐' }}
               </span>
@@ -218,7 +218,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #fff;
+  background: var(--card);
+  border: 1px solid rgba(249, 185, 200, 0.45);
   border-radius: 14px;
   padding: 0 14px;
   box-shadow: var(--shadow);
@@ -292,6 +293,12 @@ onMounted(() => {
   margin-bottom: 12px;
   padding: 14px;
   cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.recipe:active {
+  transform: scale(0.99);
+  box-shadow: var(--shadow-lift);
 }
 
 .recipe__head {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDishStore, useUiStore } from '@/stores'
 import {
@@ -12,6 +12,7 @@ import {
   type MealTime,
 } from '@/types'
 import TopBar from '@/components/TopBar.vue'
+import { candyClass } from '@/utils/common'
 
 const route = useRoute()
 const router = useRouter()
@@ -144,12 +145,25 @@ function mealSummary(dish: Dish): string {
 
 onMounted(async () => {
   await dishStore.load()
-  if (route.query.add === '1') {
-    openSheet()
-    // 消费掉查询参数，避免刷新或返回时再次弹出
-    void router.replace({ path: '/pool' })
-  }
+  await consumeAddQuery()
 })
+
+/**
+ * `/pool?add=1` 要自动弹出加菜表单。
+ * 处理完立刻把 query 抹掉，避免刷新时又弹一次。
+ * 现在 App.vue 的 router-view 按 path 做 key，抹 query 不会重挂页面，
+ * 但「已经在 /pool 再点加菜」不会触发 onMounted，所以再 watch 一次。
+ */
+async function consumeAddQuery(): Promise<void> {
+  if (route.query.add !== '1') return
+  await router.replace({ path: '/pool' })
+  openSheet()
+}
+
+watch(
+  () => route.query.add,
+  () => void consumeAddQuery(),
+)
 </script>
 
 <template>
@@ -206,7 +220,7 @@ onMounted(async () => {
         <p class="dish__meals small muted">适合：{{ mealSummary(dish) || '未设置' }}</p>
 
         <div class="dish__tags">
-          <span v-for="t in tagSummary(dish)" :key="t" class="tag">{{ t }}</span>
+          <span v-for="t in tagSummary(dish)" :key="t" class="tag" :class="candyClass(t)">{{ t }}</span>
           <span v-if="!tagSummary(dish).length" class="small muted">还没有标签</span>
         </div>
 
@@ -398,7 +412,7 @@ onMounted(async () => {
 
 .dish__delete {
   font-size: 12px;
-  color: #c9483f;
+  color: var(--danger);
   padding: 6px 8px;
   border-radius: 8px;
   flex-shrink: 0;
@@ -412,14 +426,14 @@ onMounted(async () => {
   width: 46px;
   height: 28px;
   border-radius: 999px;
-  background: #e6ddd5;
+  background: #ede1e5;
   position: relative;
   flex-shrink: 0;
   transition: background 0.18s ease;
 }
 
 .switch--on {
-  background: var(--primary);
+  background: var(--candy-berry);
 }
 
 .switch__dot {
@@ -430,7 +444,7 @@ onMounted(async () => {
   height: 22px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 2px 6px rgba(58, 47, 51, 0.22);
   transition: transform 0.18s ease;
 }
 
@@ -443,20 +457,20 @@ onMounted(async () => {
   bottom: calc(24px + var(--safe-bottom));
   left: 50%;
   transform: translateX(-50%);
-  background: var(--primary);
-  color: #fff;
-  font-weight: 700;
+  background: var(--btn-candy);
+  color: var(--candy-berry-ink);
+  font-weight: 800;
   font-size: 14px;
   padding: 12px 24px;
   border-radius: 999px;
-  box-shadow: 0 8px 22px rgba(255, 107, 53, 0.35);
+  box-shadow: 0 8px 22px rgba(201, 62, 96, 0.3);
   z-index: 30;
 }
 
 .sheet-mask {
   position: fixed;
   inset: 0;
-  background: rgba(30, 20, 12, 0.45);
+  background: rgba(58, 47, 51, 0.34);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -467,12 +481,13 @@ onMounted(async () => {
   width: 100%;
   max-width: 520px;
   max-height: 88vh;
-  background: #fff;
+  background: var(--card);
   border-radius: 22px 22px 0 0;
   display: flex;
   flex-direction: column;
   padding-bottom: var(--safe-bottom);
   overflow: hidden;
+  box-shadow: 0 -8px 30px rgba(201, 62, 96, 0.14);
 }
 
 .sheet__head {
@@ -491,7 +506,7 @@ onMounted(async () => {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: #f6efe9;
+  background: var(--fill);
   color: var(--muted);
   font-size: 14px;
 }

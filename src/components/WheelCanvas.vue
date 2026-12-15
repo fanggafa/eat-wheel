@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { dishEmoji } from '@/utils/common'
 
 const props = withDefaults(defineProps<{ items: string[]; size?: number }>(), {
   size: 300,
@@ -16,8 +15,21 @@ const spinning = ref(false)
 let rotation = 0
 let rafId = 0
 
-const COLORS = ['#ff6b35', '#ffb56b', '#ff8f4d', '#ffd3a8']
-const TEXT_COLORS = ['#ffffff', '#7a3b12', '#ffffff', '#7a3b12']
+/**
+ * 六色马卡龙扇区，浅糖果底 + 同族深墨字成对出现。
+ * 顺序特意打散成「相邻必不同族」，12 格时正好每种颜色出现两次且互不相邻，
+ * 旋转起来才不会看成一块大色块。
+ */
+const SECTORS: { fill: string; ink: string }[] = [
+  { fill: '#f9b9c8', ink: '#8e2f46' }, // 树莓
+  { fill: '#b8e6ce', ink: '#276341' }, // 薄荷
+  { fill: '#ffd3b6', ink: '#8f411b' }, // 蜜桃
+  { fill: '#c3e0f7', ink: '#2a5f8f' }, // 海盐
+  { fill: '#ffeaa7', ink: '#82600f' }, // 柠檬
+  { fill: '#dcd0f5', ink: '#5f4b93' }, // 香芋
+]
+
+const FONT_STACK = '-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'
 
 function draw(): void {
   const canvas = canvasRef.value
@@ -39,75 +51,105 @@ function draw(): void {
   const items = props.items
   const n = items.length || 1
 
-  // 外圈光晕
+  // 外圈柔光：一圈淡淡的树莓色，让转盘像放在糖霜托盘上
+  const glow = ctx.createRadialGradient(cx, cy, radius * 0.9, cx, cy, radius + 14)
+  glow.addColorStop(0, 'rgba(249,185,200,0.55)')
+  glow.addColorStop(1, 'rgba(249,185,200,0)')
   ctx.beginPath()
-  ctx.arc(cx, cy, radius + 6, 0, Math.PI * 2)
-  ctx.fillStyle = 'rgba(255,107,53,0.12)'
+  ctx.arc(cx, cy, radius + 14, 0, Math.PI * 2)
+  ctx.fillStyle = glow
+  ctx.fill()
+
+  // 白色盘沿：转盘本体坐在一个 6px 的白环上，立体感来自这一圈
+  ctx.beginPath()
+  ctx.arc(cx, cy, radius + 4, 0, Math.PI * 2)
+  ctx.fillStyle = '#ffffff'
   ctx.fill()
 
   if (!items.length) {
     ctx.beginPath()
     ctx.arc(cx, cy, radius, 0, Math.PI * 2)
-    ctx.fillStyle = '#f7f1ec'
+    ctx.fillStyle = '#fdf1f4'
     ctx.fill()
   } else {
     const angle = (Math.PI * 2) / n
     for (let i = 0; i < n; i++) {
       const start = -Math.PI / 2 + i * angle + rotation
       const end = start + angle
+      const color = SECTORS[i % SECTORS.length]
       ctx.beginPath()
       ctx.moveTo(cx, cy)
       ctx.arc(cx, cy, radius, start, end)
       ctx.closePath()
-      ctx.fillStyle = COLORS[i % COLORS.length]
+      ctx.fillStyle = color.fill
       ctx.fill()
-      ctx.strokeStyle = 'rgba(255,255,255,0.75)'
+      // 扇区分隔用白色细线，马卡龙色块之间才有「夹心」的干净感
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)'
       ctx.lineWidth = 1.5
       ctx.stroke()
 
       // 文字沿半径方向排布
       ctx.save()
       ctx.translate(cx, cy)
-      ctx.rotate(start + angle / 2)
-      ctx.textAlign = 'right'
+      const mid = start + angle / 2
+      ctx.rotate(mid)
       ctx.textBaseline = 'middle'
       const fontSize = n <= 6 ? 15 : n <= 10 ? 13 : 11
-      ctx.font = `600 ${fontSize}px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`
-      ctx.fillStyle = TEXT_COLORS[i % TEXT_COLORS.length]
+      ctx.font = `700 ${fontSize}px ${FONT_STACK}`
+      ctx.fillStyle = color.ink
       let label = items[i]
       const maxWidth = radius * 0.68
       while (ctx.measureText(label).width > maxWidth && label.length > 1) {
         label = label.slice(0, -1)
       }
       if (label !== items[i]) label = `${label}…`
-      ctx.fillText(label, radius - 14, 0)
+      // 转到左半边的扇区，字会跟着 180° 倒过来。静止时翻转一次再左对齐，
+      // 保证停下来不管指到哪个角度，菜名都是正着读的。
+      // 旋转过程中不翻（否则每转半圈就闪一次），转起来本来就是一片糊，无所谓。
+      if (!spinning.value && Math.cos(mid) < 0) {
+        ctx.rotate(Math.PI)
+        ctx.textAlign = 'left'
+        ctx.fillText(label, -(radius - 14), 0)
+      } else {
+        ctx.textAlign = 'right'
+        ctx.fillText(label, radius - 14, 0)
+      }
       ctx.restore()
     }
   }
 
-  // 中心 GO 按钮
+  // 中心 GO 按钮：白底 + 树莓环 + 浅粉内晕
   const btnRadius = radius * 0.2
+  ctx.beginPath()
+  ctx.arc(cx, cy, btnRadius + 5, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(249,185,200,0.55)'
+  ctx.fill()
   ctx.beginPath()
   ctx.arc(cx, cy, btnRadius, 0, Math.PI * 2)
   ctx.fillStyle = '#ffffff'
   ctx.fill()
   ctx.lineWidth = 3
-  ctx.strokeStyle = '#ff6b35'
+  ctx.strokeStyle = '#c93e60'
   ctx.stroke()
-  ctx.fillStyle = '#ff6b35'
-  ctx.font = `800 ${Math.max(12, Math.round(btnRadius * 0.62))}px -apple-system, "PingFang SC", sans-serif`
+  ctx.fillStyle = '#a02c48'
+  ctx.font = `800 ${Math.max(12, Math.round(btnRadius * 0.62))}px ${FONT_STACK}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText(spinning.value ? '…' : 'GO', cx, cy + 1)
 
-  // 顶部指针
+  // 顶部指针：深莓色实心三角 + 白描边，压在浅色扇区上也看得清
+  const tipY = cy - radius + 2
+  const baseY = cy - radius - 18
   ctx.beginPath()
-  ctx.moveTo(cx, cy - radius - 2)
-  ctx.lineTo(cx - 10, cy - radius - 20)
-  ctx.lineTo(cx + 10, cy - radius - 20)
+  ctx.moveTo(cx, tipY)
+  ctx.lineTo(cx - 10, baseY)
+  ctx.lineTo(cx + 10, baseY)
   ctx.closePath()
-  ctx.fillStyle = '#e8551f'
+  ctx.fillStyle = '#a02c48'
   ctx.fill()
+  ctx.lineWidth = 2
+  ctx.strokeStyle = '#ffffff'
+  ctx.stroke()
 }
 
 function spin(targetIndex?: number): void {
@@ -137,8 +179,8 @@ function spin(targetIndex?: number): void {
       rafId = requestAnimationFrame(tick)
     } else {
       rotation = finalRotation
-      draw()
       spinning.value = false
+      draw()
       emit('spin-end', props.items[index], index)
     }
   }

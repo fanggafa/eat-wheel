@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useRecipeStore, useUiStore } from '@/stores'
 import { DISH_MEAL_TIMES, FLAVOR_TAGS, MEAL_LABELS, type MealTime } from '@/types'
@@ -100,6 +100,12 @@ onMounted(async () => {
     form.dishName = prefillName.value
   }
   loaded.value = true
+})
+
+// router-view 现在按 path 做 key，/recipes/new?name=xxx 之间切换不会重挂页面，
+// 所以这里自己跟一次 query，保证从转盘「看做法」跳过来时能带上菜名。
+watch(prefillName, (name) => {
+  if (!isEdit.value && name) form.dishName = name
 })
 
 const title = computed(() => (isEdit.value ? '编辑菜谱' : '新建菜谱'))

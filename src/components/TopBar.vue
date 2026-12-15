@@ -40,7 +40,9 @@ function goBack(): void {
   height: 52px;
   margin: 0 -16px 8px;
   padding: 0 8px;
-  background: var(--bg);
+  /* 半透明 + 模糊：滚动时底下的糖霜渐变透上来，不会在顶部切出一条硬边 */
+  background: rgba(255, 249, 245, 0.88);
+  backdrop-filter: blur(10px) saturate(1.3);
   position: sticky;
   top: 0;
   z-index: 30;

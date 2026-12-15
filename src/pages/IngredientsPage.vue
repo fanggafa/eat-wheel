@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { CUISINES, DISH_TYPES, INGREDIENT_GROUPS } from '@/db/knowledge'
 import { useRecipeStore, useUiStore } from '@/stores'
 import type { SuggestedRecipe } from '@/types'
-import { dishEmoji, parseMealTimes } from '@/utils/common'
+import { candyClass, dishEmoji, parseMealTimes } from '@/utils/common'
 import { recommendByIngredients } from '@/utils/ai'
 
 const router = useRouter()
@@ -243,7 +243,7 @@ onMounted(() => {
               <div class="recipe__tags">
                 <span v-if="recipe.cuisine" class="tag">{{ recipe.cuisine }}</span>
                 <span v-if="recipe.dishType" class="tag">{{ recipe.dishType }}</span>
-                <span v-for="f in recipe.flavor.split('/')" :key="f" class="tag">{{ f }}</span>
+                <span v-for="f in recipe.flavor.split('/')" :key="f" class="tag" :class="candyClass(f)">{{ f }}</span>
                 <span class="tag">{{ recipe.mealTime }}</span>
               </div>
             </div>
@@ -288,7 +288,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #fff;
+  background: var(--card);
+  border: 1px solid rgba(249, 185, 200, 0.45);
   border-radius: 14px;
   padding: 0 14px;
   box-shadow: var(--shadow);
@@ -388,36 +389,40 @@ onMounted(() => {
 }
 
 .recipe {
-  background: #fff;
+  background: var(--card);
+  border: 1px solid rgba(249, 185, 200, 0.32);
   border-radius: var(--radius);
   padding: 14px;
   box-shadow: var(--shadow);
   margin-bottom: 12px;
 }
 
+/* 「最佳匹配」用深墨底反白，是整页唯一一块深色 —— 深色在这里反而最抓眼，
+   比再叠一层彩色更有效，也和浅色卡片形成强对比。 */
 .recipe--featured {
-  background: #2c2622;
+  background: linear-gradient(140deg, #3a2f33 0%, #4a3a3f 100%);
+  border-color: transparent;
   color: #fff;
 }
 
 .recipe--featured .recipe__steps,
 .recipe--featured .recipe__ings {
-  color: #e9ded4;
+  color: #ecd9dd;
 }
 
 .recipe--featured .tag {
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffe2cf;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffe3ea;
 }
 
 .recipe--featured .fav {
-  color: #ffd3a8;
-  background: rgba(255, 255, 255, 0.12);
+  color: var(--candy-peach);
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .recipe--featured .badge {
-  background: var(--primary);
-  color: #fff;
+  background: var(--candy-berry);
+  color: var(--candy-berry-ink);
 }
 
 .recipe__head {
@@ -469,7 +474,7 @@ onMounted(() => {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: #f7f1ec;
+  background: var(--fill);
   color: var(--primary-dark);
   font-size: 18px;
   flex-shrink: 0;
@@ -484,7 +489,7 @@ onMounted(() => {
 
 .recipe__steps {
   font-size: 13px;
-  color: #5f544c;
+  color: #5c4b52;
   line-height: 1.6;
   margin-top: 10px;
 }

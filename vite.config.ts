@@ -21,8 +21,8 @@ export default defineConfig({
         description: '转盘随机选餐，顺手记下吃了什么',
         display: 'standalone',
         orientation: 'portrait',
-        theme_color: '#ff6b35',
-        background_color: '#fff8f0',
+        theme_color: '#f9b9c8',
+        background_color: '#fff9f5',
         start_url: './',
         scope: './',
         icons: [

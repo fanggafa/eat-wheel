@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useLogStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, MEAL_ORDER, type MealLog, type MealTime } from '@/types'
-import { dateKey, formatDateLabel, formatTime } from '@/utils/common'
+import { candyClass, dateKey, formatDateLabel, formatTime } from '@/utils/common'
 
 const router = useRouter()
 const logStore = useLogStore()
@@ -309,7 +309,9 @@ onMounted(() => {
               <div class="log__main">
                 <p class="log__name">
                   {{ log.dishName }}
-                  <span class="tag">{{ MEAL_LABELS[log.mealTime] }}</span>
+                  <span class="tag" :class="candyClass(MEAL_LABELS[log.mealTime])">{{
+                    MEAL_LABELS[log.mealTime]
+                  }}</span>
                 </p>
                 <p class="log__meta">
                   <span>{{ formatTime(log.loggedAt) }}</span>
@@ -350,7 +352,7 @@ onMounted(() => {
 
 .tabs {
   display: flex;
-  background: #f2ebe4;
+  background: var(--fill);
   border-radius: 12px;
   padding: 3px;
   margin-bottom: 14px;
@@ -367,13 +369,13 @@ onMounted(() => {
 }
 
 .tabs__item--active {
-  background: #fff;
+  background: var(--card);
   color: var(--primary-dark);
-  box-shadow: 0 2px 8px rgba(180, 90, 40, 0.1);
+  box-shadow: 0 2px 8px rgba(201, 62, 96, 0.14);
 }
 
 .overview {
-  background: linear-gradient(160deg, #fff6ee 0%, #ffffff 62%);
+  background: linear-gradient(150deg, #fff5f7 0%, #fffdf8 58%, #ffffff 100%);
 }
 
 .overview__top {
@@ -414,16 +416,17 @@ onMounted(() => {
   text-align: center;
   padding: 6px 0;
   border-radius: 10px;
-  background: #f7f1ec;
+  background: var(--fill);
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
   transition: background 0.2s, color 0.2s;
 }
 
+/* 已记录的餐段点亮：浅糖果底 + 深墨字，不用白字压浅色 */
 .overview__meal--lit {
-  background: var(--primary);
-  color: #fff;
+  background: var(--candy-berry);
+  color: var(--candy-berry-ink);
 }
 
 .timeline {
@@ -455,7 +458,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #fff;
+  background: var(--card);
+  border: 1px solid rgba(249, 185, 200, 0.32);
   border-radius: 14px;
   padding: 10px 12px;
   margin-bottom: 8px;
@@ -496,7 +500,7 @@ onMounted(() => {
 }
 
 .log__action--danger {
-  color: #d9534f;
+  color: var(--danger);
 }
 
 .log__edit {
@@ -571,13 +575,13 @@ onMounted(() => {
   bottom: calc(var(--nav-height) + var(--safe-bottom) + 16px);
   left: 50%;
   transform: translateX(-50%);
-  background: var(--primary);
-  color: #fff;
-  font-weight: 700;
+  background: var(--btn-candy);
+  color: var(--candy-berry-ink);
+  font-weight: 800;
   font-size: 14px;
   padding: 11px 22px;
   border-radius: 999px;
-  box-shadow: 0 8px 22px rgba(255, 107, 53, 0.35);
+  box-shadow: 0 8px 22px rgba(201, 62, 96, 0.3);
   z-index: 30;
   transition: transform 0.12s ease;
 }

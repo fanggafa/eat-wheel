@@ -1,12 +1,25 @@
 // 冒烟验收脚本：用 Playwright 驱动 http://127.0.0.1:5180 检查核心流程。
 // 运行：node scripts/e2e-check.mjs（需要能解析 playwright，见 README 说明）
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 // 允许通过 PLAYWRIGHT_MODULE 指定 playwright 的绝对入口（本机装在另一个项目的 node_modules 里）。
-const pwEntry = process.env.PLAYWRIGHT_MODULE
-const { chromium } = await import(pwEntry ? pathToFileURL(pwEntry).href : 'playwright')
+// 传目录时自动补 index.mjs / index.js —— ESM 不允许 import 目录，
+// 且必须走 .mjs 才能拿到 chromium 这个具名导出（index.js 是 CJS，具名导出会被漏掉）。
+function resolvePlaywright() {
+  const entry = process.env.PLAYWRIGHT_MODULE
+  if (!entry) return 'playwright'
+  const abs = resolve(entry)
+  if (!existsSync(abs) || !statSync(abs).isDirectory()) return pathToFileURL(abs).href
+  for (const name of ['index.mjs', 'index.js']) {
+    const candidate = resolve(abs, name)
+    if (existsSync(candidate)) return pathToFileURL(candidate).href
+  }
+  return pathToFileURL(abs).href
+}
+
+const { chromium } = await import(resolvePlaywright())
 
 const BASE = process.env.E2E_BASE || 'http://127.0.0.1:5180'
 const here = dirname(fileURLToPath(import.meta.url))
