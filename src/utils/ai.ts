@@ -1,5 +1,5 @@
 import { CATALOG, type CatalogEntry } from '@/db/catalog'
-import { INGREDIENT_GROUPS } from '@/db/knowledge'
+import { ingredientGroupOf } from '@/db/knowledge'
 
 /**
  * 食材 → 推荐菜。
@@ -22,7 +22,8 @@ export function recommendByIngredients(selected: string[]): CatalogEntry[] {
     .map((s) => s.entry)
 }
 
-/** 某样食材对应哪些分组（食材页左栏高亮用） */
+/** 某样食材属于哪个大类（查不到就是没有归类） */
 export function groupsOf(ingredient: string): string[] {
-  return INGREDIENT_GROUPS.filter((g) => g.items.includes(ingredient)).map((g) => g.title)
+  const g = ingredientGroupOf(ingredient)
+  return g ? [g] : []
 }

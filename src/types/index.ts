@@ -10,8 +10,19 @@ export type MealTime = 'breakfast' | 'lunch' | 'dinner' | 'snack'
 export interface Dish {
   id: string
   name: string
-  /** 制作步骤：一行一步，用换行分隔 */
+  /**
+   * 制作步骤：一行一步。
+   *
+   * 一行可以写成「小标题：正文」的形式（如 `准备鸡蛋：将鸡蛋打入碗中，加少许盐搅匀`），
+   * 详情页会把冒号前的小标题加粗、正文跟在后面；不写小标题就整行都是正文。
+   * 用文本而不是结构化数组，是因为这一列在编辑页、候选池里就是一个多行输入框，
+   * 存成数组每次进出都要序列化一遍，反而多一层容易出错的转换。
+   */
   steps: string
+  /** 食材准备：一行一项，写成「食材：用量」，如 `番茄：3个（选熟透的，口感更佳）` */
+  prep: string
+  /** 小贴士：一行一条 */
+  tips: string
   /**
    * @deprecated 界面上已经没有视频链接了（编辑页不显示、详情页不显示）。
    *
@@ -73,7 +84,17 @@ export const FLAVOR_TAGS = [
   '果香',
   '麻',
 ] as const
-export const INGREDIENT_TAGS = ['水果', '水产', '肉禽', '蔬菜', '蛋奶', '主食', '饮料'] as const
+/**
+ * 食材大类。
+ *
+ * 必须与 `db/knowledge.ts` 的 `INGREDIENT_GROUPS[].title` 逐字一致：
+ * 候选池按它分桶、食材页顶部按它横排，两边对不上就会冒出空分组。
+ * `check:data` 会断言这件事。
+ *
+ * 没有「饮料」：食材表里没有任何一道菜以饮料为主料
+ * （豆浆算主食、果汁类在 catalog 里归水果），留着就是一个永远空的桶。
+ */
+export const INGREDIENT_TAGS = ['水果', '水产', '肉禽', '蔬菜', '蛋奶', '主食'] as const
 export const CATEGORY_TAGS = [
   '家常菜',
   '快手菜',

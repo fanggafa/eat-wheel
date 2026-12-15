@@ -58,16 +58,22 @@ export function getDB(): Promise<IDBPDatabase<EatWheelDB>> {
  *
  * 用户自己收藏过的预设菜（isFavorite 为 true）要保住 —— 重新灌种子
  * 不能把「我收藏的白灼虾」变回没收藏。
+ *
+ * 详细做法（食材用量、小标题步骤、小贴士）在 details.ts，是个独立 chunk，
+ * 这里动态 import 一次。放在灌种子这个本来就异步、只跑一次的地方，
+ * 首屏完全不用等它；离线时 Service Worker 已经预缓存过，照样能取到。
  */
 async function seedPresets(): Promise<void> {
   const stored = Number(localStorage.getItem(SEED_KEY) || '0')
   const db = await getDB()
-  const presets = buildPresetDishes()
   const existing = (await db.getAll('dishes')).filter((d) => d.isPreset)
-  const prev = new Map(existing.map((d) => [d.id, d]))
 
   const needSeed = !existing.length || stored < SEED_VERSION
   if (!needSeed) return
+
+  const { DETAILS } = await import('./details')
+  const presets = buildPresetDishes(DETAILS)
+  const prev = new Map(existing.map((d) => [d.id, d]))
 
   const tx = db.transaction('dishes', 'readwrite')
   const presetIds = new Set(presets.map((p) => p.id))
@@ -78,7 +84,11 @@ async function seedPresets(): Promise<void> {
       // 用户改过的状态优先，没改过就用新种子里的默认值
       isEnabled: old ? old.isEnabled : dish.isEnabled,
       isFavorite: old ? old.isFavorite : dish.isFavorite,
+      // 详细做法是内置内容，跟着种子走；这里不用 old 覆盖，
+      // 否则老用户永远看不到新补的详细步骤
       steps: dish.steps || old?.steps || '',
+      prep: dish.prep || old?.prep || '',
+      tips: dish.tips || old?.tips || '',
       videoUrl: old?.videoUrl || '',
     })
   }

@@ -14,7 +14,7 @@ import {
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import TopBar from '@/components/TopBar.vue'
 import { candyClass } from '@/utils/common'
-import { INGREDIENT_GROUPS } from '@/db/knowledge'
+import { groupOfDishIngredients } from '@/db/knowledge'
 
 const route = useRoute()
 const router = useRouter()
@@ -64,26 +64,14 @@ const counts = computed(() => ({
  * 一道菜可能跨多个大类，归到第一个命中的，保证只出现一次。
  */
 const groupedDishes = computed(() => {
-  // 具体食材 → 大类，预建一次映射，避免对每道菜反复扫 80 种食材
-  const groupOf = new Map<string, string>()
-  for (const g of INGREDIENT_GROUPS) {
-    for (const item of g.items) groupOf.set(item, g.title)
-  }
-
   const buckets = new Map<string, Dish[]>()
   for (const tag of INGREDIENT_TAGS) buckets.set(tag, [])
   const others: Dish[] = []
 
   for (const dish of dishes.value) {
-    let tag: string | undefined
-    for (const ing of dish.ingredientTags) {
-      const g = groupOf.get(ing)
-      if (g && buckets.has(g)) {
-        tag = g
-        break
-      }
-    }
-    if (tag) buckets.get(tag)!.push(dish)
+    // 一道菜可能跨多个大类，取第一个命中的，保证只出现一次
+    const tag = groupOfDishIngredients(dish.ingredientTags)
+    if (tag && buckets.has(tag)) buckets.get(tag)!.push(dish)
     else others.push(dish)
   }
 

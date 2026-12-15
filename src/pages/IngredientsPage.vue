@@ -17,8 +17,72 @@ const router = useRouter()
 const dishStore = useDishStore()
 const ui = useUiStore()
 
+/**
+ * 三级分类：大类（顶部横排）→ 小分类（左栏竖排）→ 食材（右侧网格）。
+ *
+ * 为什么是三级：这一页要同时接住两种想法 ——「想吃点肉还是吃点菜」（大类）
+ * 和「就想吃虾」（具体食材）。两级时左栏只有 8 个分组、90 种食材一屏铺完，
+ * 找虾得在「水产」里逐条扫；而且「猪肝」「牛腩」这类词没有位置，
+ * 只能笼统记成「猪肉」「牛肉」—— 于是「菠菜猪肝汤」的食材被记成「菠菜/猪肉」，
+ * 分类里自然只剩猪肉。三级之后大类和具体食材各归其位，不会再互相顶替。
+ */
 const search = ref('')
 const selected = ref<string[]>([])
+
+/**
+ * 搜索结果按「大类 → 小分类」重新组织，没有命中的直接不出现。
+ * 搜索时顶部大类栏跟着收敛 —— 否则会点到一个大类却是空面板。
+ */
+const tree = computed(() => {
+  const kw = search.value.trim().toLowerCase()
+  const hit = (item: string): boolean => !kw || item.toLowerCase().includes(kw)
+  return INGREDIENT_GROUPS.map((group) => ({
+    title: group.title,
+    sub: group.sub
+      .map((s) => ({ title: s.title, items: s.items.filter(hit) }))
+      .filter((s) => s.items.length > 0),
+  })).filter((g) => g.sub.length > 0)
+})
+
+const activeGroup = ref(INGREDIENT_GROUPS[0].title)
+const activeSub = ref(INGREDIENT_GROUPS[0].sub[0].title)
+
+/** 当前大类下的小分类（左栏） */
+const subs = computed(() => tree.value.find((g) => g.title === activeGroup.value)?.sub ?? [])
+
+/** 当前小分类里的食材（右侧网格） */
+const items = computed(() => subs.value.find((s) => s.title === activeSub.value)?.items ?? [])
+
+/*
+ * 搜索或大类变化时收敛选中项，否则会出现
+ * 「顶部高亮的是肉禽，左栏却停在上一次的水果」「右栏空面板」这类错位。
+ */
+watch(
+  tree,
+  (next) => {
+    if (!next.length) return
+    if (!next.some((g) => g.title === activeGroup.value)) {
+      activeGroup.value = next[0].title
+    }
+    const g = next.find((x) => x.title === activeGroup.value)
+    if (g && !g.sub.some((s) => s.title === activeSub.value)) {
+      activeSub.value = g.sub[0].title
+    }
+  },
+  { immediate: true },
+)
+
+/** 切大类时把左栏重置到第一个小分类，不然会停在上一个大类的小分类上 */
+function pickGroup(title: string): void {
+  activeGroup.value = title
+  const g = tree.value.find((x) => x.title === title)
+  if (g?.sub.length) activeSub.value = g.sub[0].title
+}
+
+/** 某个小分类里已选中的数量，用来在左栏角标提示（不点进去也知道那边挑过了） */
+function pickedCount(items2: string[]): number {
+  return items2.filter((item) => selected.value.includes(item)).length
+}
 /*
  * 这里原来还有「口味 / 分类」两排筛选项，与菜谱页完全重复。
  *
@@ -34,34 +98,6 @@ const SCENARIOS = [
   { label: '下班只想快点搞定', items: ['面条', '鸡肉'] },
   { label: '清淡一点养养胃', items: ['豆腐', '西兰花', '牛奶'] },
 ]
-
-const groups = computed(() => {
-  const kw = search.value.trim().toLowerCase()
-  return INGREDIENT_GROUPS.map((group) => ({
-    title: group.title,
-    items: kw ? group.items.filter((item) => item.toLowerCase().includes(kw)) : group.items,
-  })).filter((group) => group.items.length > 0)
-})
-
-// 左栏当前选中的分类。搜索结果变化时要跟着收敛，
-// 否则会出现「左栏高亮的是水果，右栏却因为搜索只剩肉禽水产」的空面板。
-const activeGroup = ref(INGREDIENT_GROUPS[0].title)
-
-watch(
-  groups,
-  (next) => {
-    if (!next.length) return
-    if (!next.some((g) => g.title === activeGroup.value)) {
-      activeGroup.value = next[0].title
-    }
-  },
-  { immediate: true },
-)
-
-/** 某个分类里已选中的数量，用来在左栏角标提示（不点进去也知道那边挑过了） */
-function pickedCount(items: string[]): number {
-  return items.filter((item) => selected.value.includes(item)).length
-}
 
 const recommendations = computed<CatalogEntry[]>(() => {
   if (!selected.value.length) return []
@@ -222,40 +258,67 @@ onMounted(() => {
       分成两栏之后左栏永远只有 5 个分类，右栏一次只显示一组（最多 8 个），
       一屏就能看全，不用滑。这也是图3 的做法。
     -->
+    <!--
+      三级导航，对齐生鲜 App 的分类页：
+        顶部横排是大类（肉禽 / 水产 / 蔬菜 …），
+        左栏竖排是这个大类下的小分类（猪牛羊 / 禽类 / 加工肉），
+        右侧是这个**小分类**里的食材。
+      早先是两级（左栏大类 + 右栏该类全部食材），「猪肝」「牛腩」这类
+      具体食材只能笼统归成「猪肉」「牛肉」，分类自然不对。
+    -->
     <section class="groups">
-      <div v-if="groups.length" class="rail">
-        <button
-          v-for="group in groups"
-          :key="group.title"
-          type="button"
-          class="rail__item"
-          :class="{ 'rail__item--active': group.title === activeGroup }"
-          @click="activeGroup = group.title"
-        >
-          {{ group.title }}
-          <span v-if="pickedCount(group.items)" class="rail__dot">{{ pickedCount(group.items) }}</span>
-        </button>
-      </div>
+      <template v-if="tree.length">
+        <div class="cats" role="tablist" aria-label="食材大类">
+          <button
+            v-for="group in tree"
+            :key="group.title"
+            type="button"
+            role="tab"
+            class="cats__item"
+            :class="{ 'cats__item--active': group.title === activeGroup }"
+            :aria-selected="group.title === activeGroup"
+            @click="pickGroup(group.title)"
+          >
+            {{ group.title }}
+          </button>
+        </div>
 
-      <div v-if="groups.length" class="pane">
-        <div v-for="group in groups" v-show="group.title === activeGroup" :key="group.title" class="group">
-          <div class="chips">
+        <div class="body">
+          <div class="rail" role="tablist" aria-label="食材小分类">
             <button
-              v-for="item in group.items"
-              :key="item"
+              v-for="sub in subs"
+              :key="sub.title"
               type="button"
-              class="chip"
-              :class="{ 'chip--active': selected.includes(item) }"
-              :aria-pressed="selected.includes(item)"
-              @click="toggleIngredient(item)"
+              role="tab"
+              class="rail__item"
+              :class="{ 'rail__item--active': sub.title === activeSub }"
+              :aria-selected="sub.title === activeSub"
+              @click="activeSub = sub.title"
             >
-              {{ item }}
+              {{ sub.title }}
+              <span v-if="pickedCount(sub.items)" class="rail__dot">{{ pickedCount(sub.items) }}</span>
             </button>
           </div>
-        </div>
-      </div>
 
-      <div v-if="!groups.length" class="empty">
+          <div class="pane">
+            <div class="chips">
+              <button
+                v-for="item in items"
+                :key="item"
+                type="button"
+                class="chip"
+                :class="{ 'chip--active': selected.includes(item) }"
+                :aria-pressed="selected.includes(item)"
+                @click="toggleIngredient(item)"
+              >
+                {{ item }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <div v-else class="empty">
         <div class="empty__icon">🔍</div>
         <p>没找到这个食材，换个关键词试试</p>
       </div>
@@ -398,13 +461,52 @@ onMounted(() => {
  */
 .groups {
   margin-top: 6px;
-  display: grid;
-  grid-template-columns: 80px 1fr;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
-  align-items: start;
   background: var(--fill);
   border-radius: 16px;
   padding: 10px;
+}
+
+/* 顶部大类：横排可横向滑动。6 个大类在 390px 宽下能排下，
+   但字号放大或窄机型会挤，横滑比换行更稳，也不会撑高首屏。 */
+.cats {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+
+.cats::-webkit-scrollbar {
+  display: none;
+}
+
+.cats__item {
+  flex: 0 0 auto;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--card);
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+
+.cats__item--active {
+  background: var(--primary);
+  color: #fff;
+}
+
+/* 下面这段才是「左栏小分类 + 右栏食材」两栏 */
+.body {
+  display: grid;
+  grid-template-columns: 78px 1fr;
+  gap: 8px;
+  align-items: start;
 }
 
 .rail {

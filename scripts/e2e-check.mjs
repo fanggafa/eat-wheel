@@ -201,14 +201,22 @@ await shot('05-recipes')
 await page.goto(BASE + '/#/ingredients', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
 const ingredientsText = await page.locator('body').innerText()
-// 分类要分准：想吃虾的人不该先去「肉禽水产」里翻，
-// 所以肉/水产、蔬菜/菌菇、蛋奶/豆制品各自独立成组。
+// 分类要分准：食材页现在是三级导航 ——
+//   顶部横排是大类（肉禽/水产/蔬菜/蛋奶/主食/水果），
+//   左栏是这个大类下的小分类（猪牛羊、禽类、叶菜…），
+//   右侧才是具体食材。
+// 早先只有两级，「猪肝」「牛腩」这类词没地方放，只能笼统记成「猪肉」，
+// 于是「菠菜猪肝汤」的食材只剩猪肉、分类也跟着错。
+const catsText = await page.locator('.cats').innerText().catch(() => '')
 check(
-  '食材页 8 大食材分组',
-  ['肉禽', '水产', '蔬菜', '菌菇', '蛋奶', '豆制品', '主食', '水果'].every((g) =>
-    ingredientsText.includes(g),
-  ),
+  '食材页顶部有 6 个大类',
+  ['肉禽', '水产', '蔬菜', '蛋奶', '主食', '水果'].every((g) => catsText.includes(g)),
+  catsText.replace(/\s+/g, ' ').slice(0, 60),
 )
+
+// 小分类左栏必须存在，且是「大类切过去之后才出现那个大类的小分类」
+const railCount = await page.locator('.rail .rail__item').count()
+check('食材页左栏有小分类', railCount > 0, `subs=${railCount}`)
 
 // 食材页**不再有筛选项**。
 // 早先这里有口味/分类两排筛选，排在食材分组之上，用户得先看完两排筛选项才见到食材 ——
@@ -230,9 +238,40 @@ check('食材分组是页面主体（无筛选占位）', ingLayout.ok, `groupsT
 // 选择器必须写对。早先这里写的是 .ingredient-chip（页面上根本没有这个类），
 // count() 为 0 → 整个 if 块被跳过 → 检查项悄悄消失，当时号称 17 项其实缺了这一项。
 // 所以先断言「找得到 chip」，再断言点击后的效果，任何一步找不到都算失败。
-const groupChips = page.locator('.group .chip')
+const groupChips = page.locator('.pane .chip')
 const chipCount = await groupChips.count()
 check('食材页有可勾选的食材 chip', chipCount > 0, `chips=${chipCount}`)
+
+// 小分类要真的能切：点第二个小分类，右侧内容应该换掉。
+// 只断言「有 chip」是不够的 —— 三级导航最容易坏的地方是点了小分类没反应。
+if (railCount > 1) {
+  const beforeChips = await page.locator('.pane .chip').allInnerTexts()
+  await page.locator('.rail .rail__item').nth(1).click()
+  await page.waitForTimeout(300)
+  const afterChips = await page.locator('.pane .chip').allInnerTexts()
+  check(
+    '切小分类后右侧食材真的换了一组',
+    beforeChips.join() !== afterChips.join(),
+    `${beforeChips.slice(0, 3).join('/')} → ${afterChips.slice(0, 3).join('/')}`,
+  )
+}
+
+// 具体食材必须精确：水产里有「虾仁」「带鱼」，肉禽里有「猪肝」「牛腩」。
+// 这几种是早先被笼统记成「虾」「鱼」「猪肉」「牛肉」的那批，
+// 现在要能在分类里直接找到，不必翻整个大类。
+{
+  await page.locator('.cats .cats__item', { hasText: '肉禽' }).click()
+  await page.waitForTimeout(250)
+  const meatSubs = await page.locator('.rail .rail__item').allInnerTexts()
+  await page.locator('.rail .rail__item', { hasText: /猪/ }).first().click()
+  await page.waitForTimeout(250)
+  const meatChips = await page.locator('.pane .chip').allInnerTexts()
+  check(
+    '肉禽下能直接找到「猪肝」这种精确食材',
+    meatChips.includes('猪肝'),
+    `小分类:${meatSubs.map((s) => s.trim()).slice(0, 4).join('/')}`,
+  )
+}
 if (chipCount > 0) {
   await groupChips.nth(0).click()
   await groupChips.nth(1).click()

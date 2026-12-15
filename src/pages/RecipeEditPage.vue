@@ -17,6 +17,8 @@ const prefillName = computed(() => String(route.query.name ?? ''))
 const form = reactive({
   name: '',
   steps: '',
+  prep: '',
+  tips: '',
   ingredientsText: '',
   flavorTags: [] as string[],
   mealTimes: [] as MealTime[],
@@ -56,6 +58,8 @@ async function save(): Promise<void> {
     const payload = {
       name,
       steps: form.steps.trim(),
+      prep: form.prep.trim(),
+      tips: form.tips.trim(),
       ingredientTags: ingredients,
       flavorTags: form.flavorTags.slice(),
       mealTimes: DISH_MEAL_TIMES.filter((m) => form.mealTimes.includes(m)),
@@ -90,6 +94,8 @@ onMounted(async () => {
     if (existing) {
       form.name = existing.name
       form.steps = existing.steps
+      form.prep = existing.prep ?? ''
+      form.tips = existing.tips ?? ''
       form.ingredientsText = existing.ingredientTags.join('、')
       form.flavorTags = existing.flavorTags.slice()
       form.mealTimes = existing.mealTimes.filter((m): m is MealTime => DISH_MEAL_TIMES.includes(m))
@@ -141,9 +147,31 @@ const title = computed(() => (isEdit.value ? '编辑菜谱' : '新建菜谱'))
             v-model="form.steps"
             class="textarea"
             rows="8"
-            placeholder="一行一步。写清楚火候、时长和判断标准，比如：&#10;鸡蛋打散加少许盐，热锅冷油炒至凝固盛出&#10;番茄去皮切块，小火炒出红色汤汁"
+            placeholder="一行一步。可以写成「小标题：正文」，小标题会在详情页加粗，比如：&#10;准备鸡蛋：鸡蛋打散加少许盐，热锅冷油炒至凝固盛出&#10;炒番茄：番茄去皮切块，小火炒出红色汤汁"
           ></textarea>
           <span class="field__hint">一行一步，写清楚这道菜是怎么做出来的</span>
+        </label>
+
+        <label class="field">
+          <span class="field__label">食材用量</span>
+          <textarea
+            v-model="form.prep"
+            class="textarea"
+            rows="4"
+            placeholder="一行一项，写成「食材：用量」，比如：&#10;番茄：3个（选熟透的，口感更佳）&#10;鸡蛋：3个"
+          ></textarea>
+          <span class="field__hint">留空的话，详情页会退回显示上面的食材列表</span>
+        </label>
+
+        <label class="field">
+          <span class="field__label">小贴士</span>
+          <textarea
+            v-model="form.tips"
+            class="textarea"
+            rows="3"
+            placeholder="一行一条，写防失败、省时、替代做法这类实用建议，比如：&#10;番茄先用开水烫三十秒，皮一撕就掉"
+          ></textarea>
+          <span class="field__hint">可以不填</span>
         </label>
 
         <div class="field">

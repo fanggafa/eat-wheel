@@ -16,12 +16,31 @@ const recipeId = computed(() => String(route.params.id ?? ''))
 /** 详情页读的就是候选池里的那条菜品记录，与转盘、菜谱页是同一个 id */
 const recipe = computed(() => dishStore.byId(recipeId.value))
 
-const steps = computed(() =>
-  (recipe.value?.steps ?? '')
+/**
+ * 把「小标题：正文」拆开。
+ *
+ * 详情页要的是「**准备鸡蛋**：将鸡蛋打入碗中…」这种一眼能扫的排版，
+ * 而不是一整段黑字。冒号前的短词当小标题（限 12 字以内，避免把
+ * 「小碗调汁：两勺生抽…」这类偶尔出现在正文里的冒号也误判成标题），
+ * 超长或没有冒号就整行当正文。
+ */
+function splitTitle(line: string): { title: string; text: string } {
+  const i = line.search(/[：:]/)
+  if (i <= 0 || i > 12) return { title: '', text: line }
+  return { title: line.slice(0, i), text: line.slice(i + 1) }
+}
+
+const plainLines = (v: string): string[] =>
+  v
     .split(/\r?\n/)
     .map((s) => s.trim())
-    .filter(Boolean),
-)
+    .filter(Boolean)
+
+const prepLines = computed(() => plainLines(recipe.value?.prep ?? ''))
+
+const steps = computed(() => plainLines(recipe.value?.steps ?? '').map(splitTitle))
+
+const tipLines = computed(() => plainLines(recipe.value?.tips ?? ''))
 
 const mealLabels = computed(() => {
   const list = recipe.value?.mealTimes ?? []
@@ -103,17 +122,29 @@ onMounted(() => {
       </section>
 
       <section class="card block">
-        <h3 class="block__title">主要食材</h3>
-        <p v-if="recipe.ingredientTags.length" class="block__text">{{ recipe.ingredientTags.join('、') }}</p>
+        <h3 class="block__title">食材准备</h3>
+        <ul v-if="prepLines.length" class="prep">
+          <li v-for="(item, i) in prepLines" :key="i" class="prep__item">{{ item }}</li>
+        </ul>
+        <p v-else-if="recipe.ingredientTags.length" class="block__text">{{ recipe.ingredientTags.join('、') }}</p>
         <p v-else class="muted small">还没有填写食材</p>
       </section>
 
       <section class="card block">
         <h3 class="block__title">制作步骤</h3>
         <ol v-if="steps.length" class="steps">
-          <li v-for="(step, i) in steps" :key="i">{{ step }}</li>
+          <li v-for="(step, i) in steps" :key="i">
+            <strong v-if="step.title" class="steps__title">{{ step.title }}：</strong>{{ step.text }}
+          </li>
         </ol>
         <p v-else class="muted small">还没有填写步骤</p>
+      </section>
+
+      <section v-if="tipLines.length" class="card block">
+        <h3 class="block__title">小贴士</h3>
+        <ul class="tips">
+          <li v-for="(tip, i) in tipLines" :key="i">{{ tip }}</li>
+        </ul>
       </section>
 
       <button v-if="!recipe.isPreset" type="button" class="btn btn--ghost btn--block delete" @click="askRemoveRecipe">删除这道菜</button>
@@ -201,6 +232,26 @@ onMounted(() => {
   line-height: 1.7;
 }
 
+.prep {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.prep__item {
+  position: relative;
+  padding-left: 14px;
+}
+
+.prep__item::before {
+  content: '·';
+  position: absolute;
+  left: 2px;
+  color: var(--ink-3, #9a8f8a);
+}
+
 .steps {
   margin: 0;
   padding-left: 18px;
@@ -209,6 +260,38 @@ onMounted(() => {
 }
 
 .steps li + li {
+  margin-top: 8px;
+}
+
+.steps__title {
+  font-weight: 700;
+  color: var(--ink-1);
+}
+
+.tips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--ink-2);
+}
+
+/* 小贴士与「食材准备」用同一个 · 前缀：
+   三块都用点而不是圆形项目符号，和截图里的排版一致，也不会比正文更抢眼。 */
+.tips li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.tips li::before {
+  content: '·';
+  position: absolute;
+  left: 2px;
+  color: var(--ink-3, #9a8f8a);
+}
+
+.tips li + li {
   margin-top: 4px;
 }
 
