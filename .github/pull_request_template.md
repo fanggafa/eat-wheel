@@ -23,7 +23,8 @@
 
 <!-- 不适用的直接勾掉并在后面注明「不适用」，别留空让人猜 -->
 
-- [ ] 本地跑过 `npm run verify` 并通过（build + check:palette + check:data + e2e）
+- [ ] 本地跑过 `npm run verify` 并通过（build + palette + data + dist + version + e2e 六步）
+- [ ] 用户可见的改动：`package.json` 的 `version` 已按 `docs/versioning.md` §二 递增
 - [ ] 改了配色：`check-palette.mjs` 的断言同步更新，且 `DESIGN.md` §8 的变量表也改了
 - [ ] 改了预设菜品 / 做法数据：`SEED_VERSION` 已 +1，且菜追加在数组末尾（不插中间）
 - [ ] 改了交互：已截图人工核对（E2E 抓不到纯交互 bug，见 `docs/conventions.md` §3.1）

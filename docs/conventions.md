@@ -318,10 +318,35 @@ if (await firstChip.count()) {           // ← 类名写错了，页面上不�
 
 ### 5.3 分支与 PR
 
-个人项目，直接推 `main` 也可以，但**改配色、改数据结构**这类影响面大的建议开分支：
-从 `main` 开 `feat/xxx` → 改 → 跑 `npm run verify` → 提 PR → Squash and merge。
+**所有改动都走 PR，不直接推 `main`。** 个人项目也一样 —— 不是为了给别人看，
+而是让每次改动都有一次完整 CI 记录、一份符合模板的自查说明、一个可回滚的边界。
 
-PR 正文用 `.github/pull_request_template.md`，不要另写一套。
+标准流程：
+
+```powershell
+# 1. 从最新 main 开分支。命名：<type>/<简短英文>
+git switch main
+git pull origin main
+git switch -c feat/weekly-stats
+
+# 2. 改完，提交前自查（见 5.1）
+npm run verify
+
+# 3. 推送分支（输出里 GitHub 会打印一条 .../compare/main...<branch>?expand=1）
+git push -u origin feat/weekly-stats
+
+# 4. 打开上面那条 compare 链接开 PR，正文套模板
+
+# 5. CI 全绿后 Squash and merge，删分支
+git switch main && git pull origin main
+```
+
+**合并方式固定用 Squash and merge**：PR 里的多个 WIP 提交压成一个，
+`main` 保持「一个 PR = 一个提交 = 一次可回滚的单位」。
+合并时的提交信息按 5.2 格式手写，GitHub 默认的 `Merge pull request #n` 要改掉。
+
+**PR 正文必须套 `.github/pull_request_template.md`。** 模板里的自查清单与 5.1 同源，
+写在 PR 里是为了让「这次改动查了什么」留在历史里，而不是只存在于某个终端里。
 
 ## 六、文档同步要求
 

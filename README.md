@@ -95,7 +95,7 @@ npm run dev          # http://127.0.0.1:5180
 ```
 eat-wheel/
 ├── .github/
-│   ├── workflows/ci.yml        # push/PR：配色 + 数据 + 构建 + 产物断言（含 dist 校验）
+│   ├── workflows/ci.yml        # push/PR：配色 + 数据 + 产物 + 版本 + 构建六步断言
 │   ├── workflows/deploy-pages.yml  # push main：自动部署 GitHub Pages
 │   ├── pull_request_template.md
 │   └── ISSUE_TEMPLATE/         # bug_report.md / dish_data.md
