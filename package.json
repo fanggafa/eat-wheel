@@ -1,7 +1,7 @@
 {
   "name": "eat-wheel",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,8 +11,9 @@
     "check:palette": "node scripts/check-palette.mjs",
     "check:data": "node scripts/check-data.mjs",
     "check:dist": "node scripts/check-dist.mjs",
+    "check:version": "node scripts/check-version.mjs",
     "shots": "node scripts/shots.mjs",
-    "verify": "npm run build && npm run check:palette && npm run check:data && npm run check:dist && npm run e2e"
+    "verify": "npm run build && npm run check:palette && npm run check:data && npm run check:dist && npm run check:version && npm run e2e"
   },
   "dependencies": {
     "idb": "^8.0.3",

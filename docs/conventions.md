@@ -171,10 +171,10 @@ watch(() => route.query.add, () => void consumeAddQuery())
 
 ## 四、测试
 
-### 4.1 四层验证，`npm run verify` 一把跑完
+### 4.1 六层验证，`npm run verify` 一把跑完
 
 ```powershell
-npm run verify   # = build && check:palette && check:data && check:dist && e2e
+npm run verify   # = build && check:palette && check:data && check:dist && check:version && e2e
 ```
 
 | 层 | 命令 | 覆盖什么 | 耗时 |
@@ -183,12 +183,20 @@ npm run verify   # = build && check:palette && check:data && check:dist && e2e
 | 配色对比度 | `npm run check:palette` | 20 对颜色 WCAG AA | <1s |
 | 菜品数据 | `npm run check:data` | 7 项断言：食材名、标签合法性、餐段码 | <1s |
 | 构建产物 | `npm run check:dist` | 19 项断言：可安装、可离线、可子路径部署 | <1s |
+| 版本一致性 | `npm run check:version` | 5 项：SemVer 合法、tag 不回退、无硬编码、注入生效、文档含打 tag 步骤 | <1s |
 | 冒烟 E2E | `npm run e2e` | 21 项：转盘、结果、写记录、行内新增、菜谱、食材（含选中高亮与推荐命中）、候选池、我的、返回、控制台零报错 | ~25s |
 
 **为什么把产物校验单独抽出来**：`npm run build` 成功不等于「能装、能离线」。
 少一个 maskable 图标、`sw.js` 没预缓存主资源、`base` 被改回 `'/'`、
 `index.html` 丢了 `apple-touch-icon` —— 这些构建全都不报错，
 但装到手机上就是错的（图标变形、离线白屏、子路径 404、主屏图标退化成截图）。
+
+**为什么版本号也要断言**：`docs/versioning.md` 定了规则，但规则不会自己执行。
+本项目第一轮就出过这个事故 —— 六次提交里含一次用户可见的配色重做（该升 MINOR），
+`package.json` 却一路停在 `1.0.0`，`git tag` 一个都没有。
+根因是发布流程**漏了打 tag 这一步**，照着文档做自然不会有 tag。
+现在这条由 `check:version` 守着（含「文档里必须有 `git tag -a`」这条断言），
+详见 [versioning §八](versioning.md#八规则靠脚本来守)。
 
 断言逻辑放在 `scripts/check-dist.mjs`（Node 而不是 bash），
 本地 Windows 和 CI 的 Linux 共用同一份，不必维护两套等价脚本。

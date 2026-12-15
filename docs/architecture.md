@@ -317,6 +317,7 @@ eat-wheel/
 │   ├── check-palette.mjs       20 对颜色的 WCAG AA 断言
 │   ├── check-data.mjs          菜品 / 做法 / 食材数据校验
 │   ├── check-dist.mjs          构建产物校验（可安装 / 可离线 / 可子路径部署）
+│   ├── check-version.mjs       版本号与 tag 一致性校验
 │   ├── shots.mjs               截图脚本（人工核对视觉用，输出到 shots/）
 │   └── e2e-check.mjs           Playwright 冒烟验收（21 项）
 ├── src/

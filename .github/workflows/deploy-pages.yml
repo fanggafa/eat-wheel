@@ -24,6 +24,9 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v5
+        with:
+          # check:version 依赖 tag 判断版本一致性，浅克隆会让它永远 SKIP
+          fetch-depth: 0
 
       - name: 安装 Node.js
         uses: actions/setup-node@v5
@@ -47,6 +50,9 @@ jobs:
 
       - name: 校验产物
         run: npm run check:dist
+
+      - name: 版本一致性
+        run: npm run check:version
 
       # 防止 GitHub Pages 的 Jekyll 处理干扰下划线开头的文件
       - name: 添加 .nojekyll

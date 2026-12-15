@@ -26,6 +26,11 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v5
+        with:
+          # check:version 要读 tag 判断版本号是否落后。
+          # 默认 fetch-depth: 1 是浅克隆、且不拉 tag，断言会永远 SKIP，
+          # 等于没有这条防护 —— 必须完整拉取。
+          fetch-depth: 0
 
       - name: 安装 Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v5
@@ -50,6 +55,10 @@ jobs:
       # 断言逻辑放在 scripts/check-dist.mjs，本地与 CI 共用同一份，不必维护两套。
       - name: 校验构建产物
         run: npm run check:dist
+
+      # 版本号规则由文档定义，但文档不会自己执行，所以用脚本守着
+      - name: 版本一致性
+        run: npm run check:version
 
       # E2E 不进 CI：它需要先起 dev server，在 Actions 里稳定性不值得付出。
       # 定位是「本地提交前自查」，见 docs/conventions.md §4.3

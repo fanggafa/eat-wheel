@@ -9,6 +9,9 @@ const recipeStore = useRecipeStore()
 const ui = useUiStore()
 const { isIOS, standalone, installed, canInstall, install } = useInstall()
 
+// 构建期常量，见 vite.config.ts 的 define 与 src/env.d.ts 的声明。
+const version = __APP_VERSION__
+
 const greeting = computed(() => {
   const h = new Date().getHours()
   if (h < 6) return '夜深了，想吃点什么？'
@@ -100,6 +103,14 @@ onMounted(async () => {
     </section>
 
     <p class="foot">所有数据只保存在这台设备本地，不上传、不同步、不联网推荐。</p>
+
+    <!--
+      版本号只在这里出现一次，用小字灰字放在页脚。
+      不放在显眼位置：这是生活工具，用户不需要「查版本」；
+      但装到手机上之后要能回答「我装的哪一版」，所以必须有。
+      值由 vite.config.ts 的 define 从 package.json 注入，源码不硬编码。
+    -->
+    <p class="version">v{{ version }}</p>
   </div>
 </template>
 
@@ -260,5 +271,14 @@ onMounted(async () => {
   color: var(--muted);
   line-height: 1.7;
   padding: 8px 16px 0;
+}
+
+.version {
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+  opacity: 0.72;
+  padding: 6px 0 2px;
+  letter-spacing: 0.4px;
 }
 </style>

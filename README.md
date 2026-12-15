@@ -30,9 +30,10 @@ npm run dev          # http://127.0.0.1:5180
 | `npm run check:palette` | 断言马卡龙配色的 WCAG AA 对比度（20 对颜色） |
 | `npm run check:data` | 校验菜品 / 做法 / 食材数据（67 道菜、101 条做法） |
 | `npm run check:dist` | 校验构建产物能否安装、离线、子路径部署 |
+| `npm run check:version` | 版本号与 tag 一致性（防版本号漏升） |
 | `npm run e2e` | Playwright 冒烟验收（21 项检查，需开发服务器已启动） |
 | `npm run shots` | 出截图到 `shots/` 供人工核对（不做断言） |
-| `npm run verify` | build + palette + data + dist + e2e 串起来跑一遍 |
+| `npm run verify` | build + palette + data + dist + version + e2e 串起来跑一遍 |
 
 环境要求：Node.js ≥ 18（推荐 20+）。
 
@@ -105,6 +106,7 @@ eat-wheel/
 │   ├── check-palette.mjs       # 20 对颜色的 WCAG AA 断言
 │   ├── check-data.mjs          # 菜品 / 做法 / 食材数据校验
 │   ├── check-dist.mjs          # 构建产物校验（可安装 / 可离线 / 子路径部署）
+│   ├── check-version.mjs       # 版本号与 tag 一致性校验
 │   ├── shots.mjs               # 截图脚本（只出图供人工核对，不做断言）
 │   └── e2e-check.mjs           # Playwright 冒烟验收脚本（21 项检查）
 ├── src/

@@ -5,13 +5,13 @@
 
 ## 一、当前版本策略
 
-`package.json` 的 `version` 目前是 **`1.0.0`**。
+`package.json` 的 `version` 目前是 **`1.1.0`**。
 
 这是一个**个人使用的 H5 / PWA 小工具**，没有 npm 发布、没有第三方依赖它，
 所以版本号的作用只有两个：
 
-1. 让自己知道「手机上装的是哪一版」
-2. 出现问题时能对应到某次提交
+1. 让自己知道「手机上装的是哪一版」（所以「我的」页底部显示了 `v1.1.0`，见 §三）
+2. 出现问题时能对应到某次提交（配合 tag，见 §四）
 
 因此采用**简化的 SemVer**，不追求严格语义：
 
@@ -21,8 +21,15 @@
 | MINOR | 新增用户可见功能 | 加「本周吃了什么」统计 |
 | PATCH | 修 bug、改样式、改文案、改文档 | 换马卡龙配色、修转盘文字倒立 |
 
-**现在的实际状态**：`1.0.0` 是「功能完整、可安装、可离线」的第一个版本，
-马卡龙配色重做属于 `1.1.0`（视觉是用户可见的变化）。
+**版本历史**（本项目从 `1.0.0` 起按这套规则走，不补历史 tag）：
+
+| 版本 | 内容 |
+|---|---|
+| `1.0.0` | 功能完整、可安装、可离线的初版 |
+| `1.1.0` | 马卡龙配色重做 + 食材页多选修复 + 转盘尺寸与留白调整 |
+
+> **一次发布 = 一次 tag。** 中间那些准备性 commit（写文档、抽脚本、改 CI）
+> 不单独发版，合并进同一次发布里。
 
 ## 二、什么时候该升版本号
 
@@ -47,12 +54,27 @@
 | 位置 | 是否同步 | 说明 |
 |---|---|---|
 | `package.json` `version` | ✅ 手动改 | 唯一真相 |
+| 「我的」页底部 | ✅ 自动 | `__APP_VERSION__` 构建期注入，显示成 `v1.1.0` |
 | PWA manifest | ❌ | `vite-plugin-pwa` 生成的 manifest 不含 version 字段 |
-| 页面 UI | ❌ | 界面上**不显示**版本号（这是生活工具，不是需要查版本的软件） |
 | Service Worker 缓存名 | ⚠️ 自动 | Workbox 用内容哈希做 revision，不用版本号 |
 
-> **本项目刻意不在 UI 里显示版本号。** 与「运维面试题库」那类需要用户反馈版本的
-> 项目不同，这个应用的目标用户只有自己，加一行 `v1.1.0` 只会增加视觉噪音。
+**版本号通过构建期常量注入，源码里不硬编码**：
+
+```
+package.json 的 version
+        ↓ vite.config.ts 的 define
+   __APP_VERSION__（构建期替换成字符串字面量）
+        ↓
+   MyPage.vue 的 <p class="version">v{{ version }}</p>
+```
+
+`src/env.d.ts` 里只有 `declare const __APP_VERSION__: string`（类型声明，不是值）。
+`scripts/check-version.mjs` 会断言源码里不出现硬编码的版本字符串。
+
+> **显示方式刻意克制**：只在「我的」页最底部用 11px 灰字显示一次。
+> 早先这里写过「界面上不显示版本号」，与 §一 的「知道自己装的是哪一版」
+> 直接矛盾 —— 已经改掉。这个应用的目标用户只有自己，所以不放进导航栏，
+> 但确实需要能查到。
 
 ## 四、发布流程
 
@@ -70,13 +92,40 @@ npm run verify
 git add -A
 git commit -m "feat(palette): 换成马卡龙六色配色"
 
-# 5. 推送，触发 CI 与 GitHub Pages 部署
-git push origin main
+# 5. 打附注标签（版本号与 package.json 必须一致）
+git tag -a v1.1.0 -m "v1.1.0：马卡龙配色重做，修食材页多选与转盘留白"
+
+# 6. 推送 commits 与 tags（--follow-tags 只推附注标签）
+git push origin main --follow-tags
+
+# 7. 确认远端 tag 已存在
+git ls-remote --tags origin
 ```
 
 **没有 `npm version` 脚本，没有自动 CHANGELOG。** 提交信息本身按
 `<type>(<scope>): <中文简述>` 写，`git log --oneline` 就是变更记录。
 为这个体量的项目维护 CHANGELOG 是纯粹的负担。
+
+### 4.1 为什么必须打 tag
+
+**`package.json` 的 version 不进 git 的历史检索，tag 才进。**
+没有 tag 时，想回答「手机上装的 1.1.0 到底是哪次提交」只能靠翻 log 猜；
+有 tag 时 `git show v1.1.0` 就能看到那次发布包含了什么。
+
+**用附注标签（`-a`）而不是轻量标签**：轻量标签只是提交的一个别名，没有作者、
+日期和说明；附注标签是独立的 git 对象，`git show v1.1.0 --stat` 能看到完整信息。
+
+### 4.2 打 tag 的时机
+
+| 时机 | 是否打 tag |
+|---|---|
+| 用户可见的改动已推送、验证通过 | ✅ 立刻打 |
+| 只改了 docs / CI / 开发脚本 | ❌ 不打（没进产物） |
+| 一次发布含多个 commit | ✅ 在最后一个 commit 上打一次 |
+
+> **历史不补打 tag。** 补出来的日期是假的，会让 `git describe` 之类的工具
+> 给出错误答案。本项目从 `1.0.0` 起按这套规则走，
+> 但 `1.0.0` 对应的提交（初版）是规则确立前产生的，同样不补。
 
 ## 五、Service Worker 与版本的关系（重点）
 
@@ -137,8 +186,8 @@ localStorage.removeItem('eat-wheel-seed-version')
 | | `package.json` `version` | `SEED_VERSION`（`src/db/seed.ts`） |
 |---|---|---|
 | 管什么 | 发布批次 | **预设菜品数据**的批次 |
-| 存在哪 | 仓库 | `localStorage['eat-wheel-seed-version']` |
-| 改了会怎样 | 什么都不发生（不进产物） | **老用户下次打开会重新灌入预设菜品** |
+| 存在哪 | 仓库（并注入产物） | `localStorage['eat-wheel-seed-version']` |
+| 改了会怎样 | 「我的」页底部显示的数字变了 | **老用户下次打开会重新灌入预设菜品** |
 | 什么时候改 | 用户可见的发版 | 改了 `SEED_TUPLES` 的菜品 / 标签 / 餐段 |
 
 当前 `SEED_VERSION = 2`。加菜品、改标签、调餐段都要 +1，
@@ -146,3 +195,24 @@ localStorage.removeItem('eat-wheel-seed-version')
 
 **升 `SEED_VERSION` 是安全的**：它会保留用户的启停状态、不碰自建菜品
 （详见 [architecture §4.2](architecture.md#42-预设菜品种子带版本号的幂等刷新)）。
+
+## 八、规则靠脚本来守
+
+文档定了规则但没人执行，等于没写 —— 本项目第一轮就吃过这个亏：
+六次提交里含一次用户可见的配色重做（按 §二 该升 MINOR），
+`package.json` 却一路停在 `1.0.0`，也一个 tag 都没打。
+根因是 §四 的发布流程**漏了打 tag 这一步**，照着文档做自然不会有 tag。
+
+所以规则改由 `scripts/check-version.mjs`（`npm run check:version`）守着，
+已接进 `npm run verify` 与 CI：
+
+| 断言 | 防的是什么 |
+|---|---|
+| `version` 是合法 SemVer 且不带 `v` | 写成 `v1.1.0` 会让 tag 变成 `vv1.1.0` |
+| 最新 tag 不低于 `version` | 版本号回退几乎是笔误 |
+| 源码里无硬编码版本号 | 唯一真相必须是 `package.json` |
+| 构建产物含 `version` | `__APP_VERSION__` 注入失效会让页面显示 `undefined` |
+| `versioning.md` 含 `git tag -a` | 就是上面那个根因，防止文档再漏掉一步 |
+
+最后一条看起来多余（「用脚本检查文档里有没有某段文字」），
+但它正是这次事故的直接防线，而且成本极低。

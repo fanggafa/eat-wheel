@@ -157,6 +157,10 @@ const myText = await page.locator('body').innerText()
 check('我的页有加菜入口', myText.includes('加一道自己的菜'))
 check('我的页有安装入口', myText.includes('安装到桌面'))
 check('我的页有数据本地声明', /本地/.test(myText))
+// 版本号必须真的渲染出来。注入失效时会显示 vundefined，或者整行消失 ——
+// 这是「知道手机上装的是哪一版」的唯一入口，坏了必须能被发现。
+const versionText = await page.locator('.version').innerText().catch(() => '')
+check('我的页显示版本号', /^v\d+\.\d+\.\d+$/.test(versionText.trim()), `实际：${versionText || '(无)'}`)
 await shot('08-my')
 
 // 9. 直接打开子页，返回不退出应用
