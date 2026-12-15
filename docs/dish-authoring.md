@@ -152,7 +152,7 @@ npm run check:data
 会打印：
 
 ```
-菜品 518 道 · 食材 139 种 · SEED_VERSION 6 · DB_VERSION 2
+菜品 518 道 · 食材 139 种 · SEED_VERSION 7 · DB_VERSION 2
 ```
 
 改完数据直接看这行，不要手工数。
