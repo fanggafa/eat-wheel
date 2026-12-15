@@ -32,7 +32,7 @@ npm run dev          # http://127.0.0.1:5180
 | `npm run check:dist` | 校验构建产物能否安装、离线、子路径部署 |
 | `npm run check:version` | 版本号与 tag 一致性（防版本号漏升） |
 | `npm run check:pr` | PR 模板类型项与分支前缀一一对应（防两套分类走偏） |
-| `npm run e2e` | Playwright 冒烟验收（22 项检查，需开发服务器已启动） |
+| `npm run e2e` | Playwright 冒烟验收（31 项检查，需开发服务器已启动） |
 | `npm run shots` | 出截图到 `shots/` 供人工核对（不做断言） |
 | `npm run pr-url` | 生成预填标题的 compare 链接 + 可复制的改动说明 |
 | `npm run verify` | build + palette + data + dist + version + pr + e2e 串起来跑一遍 |
@@ -60,10 +60,11 @@ npm run dev          # http://127.0.0.1:5180
 | `/recipes/new`、`/recipes/:id/edit` | 新建 / 编辑菜谱；支持 `/recipes/new?name=xxx` 带菜名跳转 |
 | `/logs` 记录 | 今日概览（记录数、吃了几餐，不统计热量）、早 / 午 / 晚 / 加餐时间线；**行内新增与编辑，不跳页**；历史按日期倒序，支持今天 / 昨天 / 近 7 天 + 日期选择 |
 | `/logs/add`、`/logs/:id/edit` | 独立的新增 / 编辑记录页 |
-| `/pool` 候选池 | 全部 / 已启用 / 自建筛选；预设菜品只能停用不能删，自建可停用可删除；`?add=1` 自动打开加菜表单 |
-| `/my` 我的 | 问候语、3 个统计卡、**加一道自己的菜**、候选池管理、安装到桌面；底部声明数据只存本地 |
+| `/pool` 候选池 | 全部 / 已启用 / 自建筛选；**按食材分类分组 + 顶部跳转条**，菜再多也不用滑半天；预设菜品只能停用不能删，自建可停用可删除；`?add=1` 自动打开添加表单 |
+| `/my` 我的 | 问候语、3 个统计卡、**添加菜品**、候选池管理、**设置**入口；底部声明数据只存本地 |
+| `/settings` 设置 | 安装到桌面、候选池管理；本地数据概览、导出 JSON、清空饮食记录；版本号 |
 
-共 11 条路由（含 4 条新建 / 编辑页）。底部导航 5 项：转盘 / 食材 / 菜谱 / 记录 / 我的。
+共 12 条路由（含 4 条新建 / 编辑页与 1 条设置页）。底部导航 5 项：转盘 / 食材 / 菜谱 / 记录 / 我的。
 
 **详细需求与验收标准**：[DESIGN.md](DESIGN.md)（原始规格说明书）
 
@@ -110,7 +111,7 @@ what-to-eat/
 │   ├── check-dist.mjs          # 构建产物校验（可安装 / 可离线 / 子路径部署）
 │   ├── check-version.mjs       # 版本号与 tag 一致性校验
 │   ├── shots.mjs               # 截图脚本（只出图供人工核对，不做断言）
-│   └── e2e-check.mjs           # Playwright 冒烟验收脚本（22 项检查）
+│   └── e2e-check.mjs           # Playwright 冒烟验收脚本（31 项检查）
 ├── src/
 │   ├── components/             # WheelCanvas / FilterDrawer / TopBar / BottomNav / InstallPrompt
 │   ├── composables/useInstall.ts  # beforeinstallprompt、iOS 检测、安装状态
@@ -119,7 +120,7 @@ what-to-eat/
 │   │   ├── seed.ts             # 67 道预设菜品与 SEED_VERSION
 │   │   └── knowledge.ts        # 30 种食材、101 条本地做法与推荐打分
 │   ├── pages/                  # 转盘 / 食材 / 菜谱 / 记录 / 我的 / 候选池等 8 个页面
-│   ├── router/index.ts         # 11 条路由（hash 模式）+ 兜底
+│   ├── router/index.ts         # 12 条路由（hash 模式）+ 兜底
 │   ├── stores/index.ts         # dish / log / recipe / ui 四个 Pinia store
 │   ├── types/index.ts          # 类型与标签常量
 │   ├── utils/                  # common.ts（工具）/ ai.ts（本地推荐，无 AI）
@@ -164,7 +165,7 @@ what-to-eat/
 | 怎么装到手机桌面 | iPhone：Safari → 添加到主屏幕；Android：Chrome → 安装应用；也可在「我的 → 安装到桌面」 |
 | 开发时怎么看不到安装按钮 | 开发模式不注册 Service Worker，且部分浏览器需 HTTPS / localhost；请用 `npm run preview` 验证 |
 | 转盘为什么不是固定 12 道 | 规格要求从全部候选等概率抽取，12 格只是展示 |
-| 想加一道菜 | 「我的 → 加一道自己的菜」，或候选池页右上角「＋ 加菜」 |
+| 想加一道菜 | 「我的 → 添加菜品」，或转盘页右上角「＋ 添加菜品」、候选池页底部「＋ 添加菜品」 |
 | 候选池里预设菜能删吗 | 不能，只能停用；自建菜品可停用可删除 |
 | 会不会联网推荐 / 算热量 | 不会。推荐完全本地，且不做任何热量、营养、健康类计算 |
 

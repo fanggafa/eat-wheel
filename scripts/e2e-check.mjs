@@ -68,6 +68,10 @@ check('转盘页展示候选数量文案', Boolean(candidateMatch), candidateTex
 const poolCount = candidateMatch ? Number(candidateMatch[1]) : 0
 check('候选池 ≥ 60', poolCount >= 60, `count=${poolCount}`)
 check('底部导航 5 项', (await page.locator('.nav .nav__item').count()) === 5)
+// 标题左侧的品牌图标 + 右侧版本号徽章（参考图2 的头部样式）。
+check('转盘页标题有图标', (await page.locator('.hero__logo').count()) === 1)
+const heroVersion = await page.locator('.hero__version').innerText().catch(() => '')
+check('转盘页显示版本号徽章', /^v\d+\.\d+\.\d+$/.test(heroVersion.trim()), `实际：${heroVersion || '(无)'}`)
 await shot('01-wheel')
 
 // 2. 转一次
@@ -148,20 +152,64 @@ await page.waitForTimeout(700)
 const poolText = await page.locator('body').innerText()
 check('候选池列出预设菜品', poolText.includes('预设'))
 check('预设菜品标注不可删', poolText.includes('预设不可删'))
+// 候选池按食材分组（图7：菜一多就要滑半天）。断言分组标题真的渲染出来了。
+const poolGroupCount = await page.locator('.pool-group').count()
+check('候选池按分类分组', poolGroupCount >= 2, `groups=${poolGroupCount}`)
+const jumpCount = await page.locator('.jump__item').count()
+check('候选池有分类跳转条', jumpCount >= 2, `jump=${jumpCount}`)
 await shot('07-pool')
 
 // 8. 我的页
 await page.goto(BASE + '/#/my', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
 const myText = await page.locator('body').innerText()
-check('我的页有加菜入口', myText.includes('加一道自己的菜'))
-check('我的页有安装入口', myText.includes('安装到桌面'))
+check('我的页有加菜入口', myText.includes('添加菜品'))
+// 安装入口从「页面顶部横幅」挪进了设置页（顶部横幅会把整页顶出屏幕，见 §3.1）。
+// 所以这里断言的是「我的页能进设置」，安装本体在下一段单独验。
+check('我的页有设置入口', myText.includes('设置'), myText.slice(0, 200))
 check('我的页有数据本地声明', /本地/.test(myText))
 // 版本号必须真的渲染出来。注入失效时会显示 vundefined，或者整行消失 ——
 // 这是「知道手机上装的是哪一版」的唯一入口，坏了必须能被发现。
 const versionText = await page.locator('.version').innerText().catch(() => '')
 check('我的页显示版本号', /^v\d+\.\d+\.\d+$/.test(versionText.trim()), `实际：${versionText || '(无)'}`)
 await shot('08-my')
+
+// 8b. 设置页：安装入口搬到这里了
+await page.goto(BASE + '/#/settings', { waitUntil: 'networkidle' })
+await page.waitForTimeout(600)
+const settingsText = await page.locator('body').innerText()
+check('设置页有安装入口', settingsText.includes('安装到桌面'), settingsText.slice(0, 160))
+check('设置页有版本号', /v\d+\.\d+\.\d+/.test(settingsText))
+await shot('08b-settings')
+
+// 8c. 转盘页必须一屏放得下（图一的回归）
+// 顶部安装横幅曾经把整页顶出可视区，只剩一条滚动缝，所以这条要守住：
+// 无结果、有结果两种状态都不能溢出。
+await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+await page.waitForSelector('.wheel-wrap canvas', { timeout: 15000 })
+await page.waitForTimeout(600)
+const idleOverflow = await page.evaluate(
+  () => document.documentElement.scrollHeight - window.innerHeight,
+)
+check('转盘页无结果时不溢出', idleOverflow <= 2, `溢出 ${idleOverflow}px`)
+const idleNav = await page.evaluate(() => {
+  const nav = document.querySelector('.nav').getBoundingClientRect()
+  return Math.round(nav.bottom)
+})
+check('底部导航在视口内', idleNav <= 844 + 1, `nav.bottom=${idleNav}`)
+const wheelCanvasBox = await page.locator('.wheel-wrap canvas').boundingBox()
+if (wheelCanvasBox) {
+  await page.mouse.click(
+    wheelCanvasBox.x + wheelCanvasBox.width / 2,
+    wheelCanvasBox.y + wheelCanvasBox.height / 2,
+  )
+  await page.waitForTimeout(3600)
+  const resultOverflow = await page.evaluate(
+    () => document.documentElement.scrollHeight - window.innerHeight,
+  )
+  check('转盘页有结果时不溢出', resultOverflow <= 2, `溢出 ${resultOverflow}px`)
+}
+await shot('08c-wheel-fit')
 
 // 9. 直接打开子页，返回不退出应用
 const sub = await context.newPage()
