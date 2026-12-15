@@ -99,13 +99,13 @@ type Row = [string, string, string, string, string, string]
 
 ## 四、加详细做法（食材用量 / 步骤小标题 / 小贴士）
 
-`details.ts` 的 `DETAILS` 按菜名挂接三段内容，只有部分菜有（当前 120 道），
-其余沿用 `catalog.ts` 的简版做法 —— 缺的不需要占位。
+`details.ts` 的 `DETAILS` 按菜名挂接三段内容，**518 道全都有**；
+`catalog.ts` 里的简版做法只作兜底（`mergeEntry()` 优先取详细版）。
 
 ```ts
 "番茄炒蛋": {
-  prep: ["番茄：3个（建议选择熟透的番茄，口感更佳）", "鸡蛋：3个"],
-  steps: ["准备蛋液：鸡蛋打散加少许盐，热锅冷油炒至凝固盛出", "炒番茄：..."],
+  prep: ["番茄：3个（约450克，选熟透的沙瓤番茄，出汁更多）", "鸡蛋：4个"],
+  steps: ["准备蛋液：鸡蛋磕入碗中，加一小撮盐和半勺清水，顺一个方向搅打三十秒。", "炒番茄：..."],
   tips: ["番茄先用开水烫三十秒，皮一撕就掉。"],
 },
 ```
@@ -117,8 +117,8 @@ type Row = [string, string, string, string, string, string]
 - `tips` 一行一条，写防失败、省时、替代做法这类实用建议。
 - 每道不少于 5 步、2 项食材。`check:data` 全部断言。
 
-> 为什么要单独一个文件：这段数据约 138 KB，塞进 `catalog.ts` 会把首屏 JS
-> 顶过 400 KB 门禁。`db/index.ts` 灌种子时**动态 import** 它，Rollup 切成独立 chunk，
+> 为什么要单独一个文件：这段数据约 633 KB（518 道 × 约 250 字正文），塞进 `catalog.ts`
+> 会把首屏 JS 顶过 400 KB 门禁。`db/index.ts` 灌种子时**动态 import** 它，Rollup 切成独立 chunk，
 > Service Worker 照常预缓存，离线可用，只是不占首屏。
 
 ## 五、标签体系
@@ -143,7 +143,7 @@ CATEGORY_TAGS  = ['减脂餐', '放纵餐', '孕妇餐', '疗养餐', '家常菜
 
 ## 六、计数怎么维护
 
-文档里的硬数字（518 道、139 种、120 道详细）以 `check:data` 的输出为准：
+文档里的硬数字（518 道、139 种）以 `check:data` 的输出为准：
 
 ```bash
 npm run check:data
@@ -152,7 +152,7 @@ npm run check:data
 会打印：
 
 ```
-菜品 518 道 · 食材 139 种 · SEED_VERSION 7 · DB_VERSION 2
+菜品 518 道 · 食材 139 种 · SEED_VERSION 8 · DB_VERSION 2
 ```
 
 改完数据直接看这行，不要手工数。

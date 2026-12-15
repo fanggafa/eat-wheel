@@ -222,7 +222,7 @@ interface SuggestedRecipe {
 
 ### 4.3.1 详细做法
 
-`details.ts` 按菜名挂接三段内容：`prep`（食材用量）、`steps`（带小标题的步骤）、`tips`（小贴士）。当前 **120 道**有详细版，其余沿用 `catalog.ts` 的简版做法 —— 缺的不需要占位。
+`details.ts` 按菜名挂接三段内容：`prep`（食材用量）、`steps`（带小标题的步骤）、`tips`（小贴士）。**518 道全部有详细版**，`catalog.ts` 里的简版做法只作为缺失时的兜底（`mergeEntry()` 优先用详细版）。
 
 - 为什么单独一个文件：这段数据约 138 KB，塞进 `catalog.ts` 会把首屏 JS 顶过 400 KB 门禁。`db/index.ts` 在灌种子时**动态 import** 一次，Rollup 切成独立 chunk，Service Worker 照常预缓存，离线可用，只是不占首屏。
 - 键是菜名，与 `catalog.ts` 逐字一致。写错就静悄悄退回简版，界面上看不出异常，所以 `check:data` 断言名字必须能对上。
