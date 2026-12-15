@@ -171,17 +171,27 @@ watch(() => route.query.add, () => void consumeAddQuery())
 
 ## 四、测试
 
-### 4.1 三层验证，`npm run verify` 一把跑完
+### 4.1 四层验证，`npm run verify` 一把跑完
 
 ```powershell
-npm run verify   # = build && check:palette && e2e
+npm run verify   # = build && check:palette && check:data && check:dist && e2e
 ```
 
 | 层 | 命令 | 覆盖什么 | 耗时 |
 |---|---|---|---|
 | 类型 + 构建 | `npm run build` | `vue-tsc --noEmit` 零错误 + 构建产物含 SW | ~15s |
 | 配色对比度 | `npm run check:palette` | 20 对颜色 WCAG AA | <1s |
+| 菜品数据 | `npm run check:data` | 7 项断言：食材名、标签合法性、餐段码 | <1s |
+| 构建产物 | `npm run check:dist` | 19 项断言：可安装、可离线、可子路径部署 | <1s |
 | 冒烟 E2E | `npm run e2e` | 21 项：转盘、结果、写记录、行内新增、菜谱、食材（含选中高亮与推荐命中）、候选池、我的、返回、控制台零报错 | ~25s |
+
+**为什么把产物校验单独抽出来**：`npm run build` 成功不等于「能装、能离线」。
+少一个 maskable 图标、`sw.js` 没预缓存主资源、`base` 被改回 `'/'`、
+`index.html` 丢了 `apple-touch-icon` —— 这些构建全都不报错，
+但装到手机上就是错的（图标变形、离线白屏、子路径 404、主屏图标退化成截图）。
+
+断言逻辑放在 `scripts/check-dist.mjs`（Node 而不是 bash），
+本地 Windows 和 CI 的 Linux 共用同一份，不必维护两套等价脚本。
 
 **E2E 前提**：开发服务器必须已在跑（`npm run dev`，端口 5180）。
 它会自己创建 `shots/` 目录并写截图，`shots/` 已在 `.gitignore` 里。
@@ -203,7 +213,7 @@ npm run e2e
 好处是重构实现不影响测试；代价是**纯交互 bug 抓不到**（见 §3.1 的加菜表单事故）。
 
 **所以涉及交互的改动，除了跑 E2E，还必须截图人工核对。**
-`scripts/shots.mjs` 就是干这个的（只出图、不做断言，输出到 `shots/`）。
+`npm run shots` 就是干这个的（`scripts/shots.mjs`，只出图不做断言，输出到 `shots/`）。
 
 #### 4.2.1 「条件包裹的检查」会静默消失
 

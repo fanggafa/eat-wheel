@@ -29,8 +29,10 @@ npm run dev          # http://127.0.0.1:5180
 | `npm run preview` | 预览构建产物（离线 / PWA 相关行为在这里验证） |
 | `npm run check:palette` | 断言马卡龙配色的 WCAG AA 对比度（20 对颜色） |
 | `npm run check:data` | 校验菜品 / 做法 / 食材数据（67 道菜、101 条做法） |
+| `npm run check:dist` | 校验构建产物能否安装、离线、子路径部署 |
 | `npm run e2e` | Playwright 冒烟验收（21 项检查，需开发服务器已启动） |
-| `npm run verify` | 上面四步串起来跑一遍 |
+| `npm run shots` | 出截图到 `shots/` 供人工核对（不做断言） |
+| `npm run verify` | build + palette + data + dist + e2e 串起来跑一遍 |
 
 环境要求：Node.js ≥ 18（推荐 20+）。
 
@@ -92,7 +94,7 @@ npm run dev          # http://127.0.0.1:5180
 ```
 eat-wheel/
 ├── .github/
-│   ├── workflows/ci.yml        # push/PR：配色 + 数据 + 构建 + 产物断言
+│   ├── workflows/ci.yml        # push/PR：配色 + 数据 + 构建 + 产物断言（含 dist 校验）
 │   ├── workflows/deploy-pages.yml  # push main：自动部署 GitHub Pages
 │   ├── pull_request_template.md
 │   └── ISSUE_TEMPLATE/         # bug_report.md / dish_data.md
@@ -102,6 +104,7 @@ eat-wheel/
 │   ├── generate-icons.py       # 用 Pillow 生成马卡龙图标（4× 超采样）
 │   ├── check-palette.mjs       # 20 对颜色的 WCAG AA 断言
 │   ├── check-data.mjs          # 菜品 / 做法 / 食材数据校验
+│   ├── check-dist.mjs          # 构建产物校验（可安装 / 可离线 / 子路径部署）
 │   ├── shots.mjs               # 截图脚本（只出图供人工核对，不做断言）
 │   └── e2e-check.mjs           # Playwright 冒烟验收脚本（21 项检查）
 ├── src/

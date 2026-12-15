@@ -46,34 +46,7 @@ jobs:
         run: npm run build
 
       - name: 校验产物
-        run: |
-          set -e
-          test -f dist/index.html                   || { echo "缺少 index.html"; exit 1; }
-          test -f dist/sw.js                        || { echo "缺少 sw.js（PWA 未生效）"; exit 1; }
-          test -f dist/manifest.webmanifest          || { echo "缺少 PWA manifest"; exit 1; }
-          test -f dist/icons/icon-192.png           || { echo "缺少 192 图标"; exit 1; }
-          test -f dist/icons/icon-512.png           || { echo "缺少 512 图标"; exit 1; }
-          test -f dist/icons/maskable-512.png       || { echo "缺少 maskable 图标"; exit 1; }
-          grep -q 'apple-touch-icon' dist/index.html \
-            || { echo "index.html 未引用 apple-touch-icon"; exit 1; }
-          ls dist/assets/*.js  >/dev/null 2>&1      || { echo "缺少 JS 产物"; exit 1; }
-          ls dist/assets/*.css >/dev/null 2>&1      || { echo "缺少 CSS 产物"; exit 1; }
-          grep -q 'assets/index-' dist/sw.js        || { echo "sw.js 未预缓存主资源（离线白屏）"; exit 1; }
-          # 确认相对路径生效：直接写死 /assets/ 会让子路径部署 404
-          if grep -q 'src="/assets/' dist/index.html; then
-            echo "index.html 用了绝对路径 /assets/，子路径部署会 404（base 应为 './'）"
-            exit 1
-          fi
-          node -e '
-            const fs = require("fs");
-            const m = JSON.parse(fs.readFileSync("dist/manifest.webmanifest", "utf8"));
-            for (const icon of m.icons || []) {
-              const p = "dist/" + icon.src.replace(/^\.?\//, "");
-              if (!fs.existsSync(p)) { console.error("manifest 引用了不存在的图标：" + p); process.exit(1); }
-            }
-            console.log("✓ manifest 图标齐全");
-          '
-          echo "✓ 产物校验通过"
+        run: npm run check:dist
 
       # 防止 GitHub Pages 的 Jekyll 处理干扰下划线开头的文件
       - name: 添加 .nojekyll

@@ -10,7 +10,9 @@
     "e2e": "node scripts/e2e-check.mjs",
     "check:palette": "node scripts/check-palette.mjs",
     "check:data": "node scripts/check-data.mjs",
-    "verify": "npm run build && npm run check:palette && npm run check:data && npm run e2e"
+    "check:dist": "node scripts/check-dist.mjs",
+    "shots": "node scripts/shots.mjs",
+    "verify": "npm run build && npm run check:palette && npm run check:data && npm run check:dist && npm run e2e"
   },
   "dependencies": {
     "idb": "^8.0.3",
