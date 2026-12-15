@@ -10,8 +10,9 @@ import {
   mealsOf,
 } from '@/db/catalog'
 import { useDishStore, useUiStore } from '@/stores'
+import { CATEGORY_TAGS, FLAVOR_TAGS } from '@/types'
 import { candyClass, dishEmoji } from '@/utils/common'
-import { CUISINES, DISH_TYPES, classifyRecipe, recommendByIngredients } from '@/utils/ai'
+import { recommendByIngredients } from '@/utils/ai'
 
 const router = useRouter()
 const dishStore = useDishStore()
@@ -19,8 +20,16 @@ const ui = useUiStore()
 
 const search = ref('')
 const selected = ref<string[]>([])
-const cuisine = ref('不限')
-const dishType = ref('不限')
+/**
+ * 推荐结果的筛选维度。
+ *
+ * 原来是「菜系 / 类型」（川菜、汤羹…），那是 `classifyRecipe` 拿菜名正则猜出来的，
+ * 既不是数据里的字段，也和菜谱页的筛选项对不上 —— 同一个词在这里有、在那边没有，
+ * 用户看到的就是两套互相打架的筛选。现在统一成菜品自己的标签：口味 / 分类，
+ * 和菜谱页同一组常量，同一个概念只有一种筛法。
+ */
+const flavor = ref('')
+const category = ref('')
 const savingName = ref('')
 
 const SCENARIOS = [
@@ -60,9 +69,8 @@ function pickedCount(items: string[]): number {
 const recommendations = computed<CatalogEntry[]>(() => {
   if (!selected.value.length) return []
   return recommendByIngredients(selected.value).filter((item) => {
-    const { cuisine: c, dishType: d } = classifyRecipe(item.name)
-    if (cuisine.value !== '不限' && c !== cuisine.value) return false
-    if (dishType.value !== '不限' && d !== dishType.value) return false
+    if (flavor.value && !flavorList(item).includes(flavor.value)) return false
+    if (category.value && !categoryList(item).includes(category.value)) return false
     return true
   })
 })
@@ -180,56 +188,45 @@ onMounted(() => {
     </div>
 
     <!--
-      菜系 / 类型放到食材上面。
-      原来它排在食材分组之后，而且只在勾了食材（selected.length）才出现：
-      用户看到的先后顺序变成了「先挑食材，再发现还能按菜系筛」，
-      但菜系/类型才是「今天想吃什么路子」的前提，应该先定。
-      现在提到顶部并常显，选不选具体食材都能先收窄范围。
+      口味 / 分类放在食材上面，且常显。
+      早先它排在食材分组之后，还只在勾了食材（selected.length）时才出现：
+      用户看到的顺序变成「先挑食材，再发现还能筛」，但口味/分类才是
+      「今天想吃什么路子」的前提，应该先定。
     -->
     <section class="filters">
       <div class="filters__row">
-        <span class="filters__label">菜系</span>
+        <span class="filters__label">口味</span>
         <div class="filters__scroll">
-          <button
-            type="button"
-            class="chip"
-            :class="{ 'chip--active': cuisine === '不限' }"
-            @click="cuisine = '不限'"
-          >
+          <button type="button" class="chip" :class="{ 'chip--active': !flavor }" @click="flavor = ''">
             不限
           </button>
           <button
-            v-for="c in CUISINES"
-            :key="c"
+            v-for="f in FLAVOR_TAGS"
+            :key="f"
             type="button"
             class="chip"
-            :class="{ 'chip--active': cuisine === c }"
-            @click="cuisine = c"
+            :class="{ 'chip--active': flavor === f }"
+            @click="flavor = flavor === f ? '' : f"
           >
-            {{ c }}
+            {{ f }}
           </button>
         </div>
       </div>
       <div class="filters__row">
-        <span class="filters__label">类型</span>
+        <span class="filters__label">分类</span>
         <div class="filters__scroll">
-          <button
-            type="button"
-            class="chip"
-            :class="{ 'chip--active': dishType === '不限' }"
-            @click="dishType = '不限'"
-          >
+          <button type="button" class="chip" :class="{ 'chip--active': !category }" @click="category = ''">
             不限
           </button>
           <button
-            v-for="d in DISH_TYPES"
-            :key="d"
+            v-for="c in CATEGORY_TAGS"
+            :key="c"
             type="button"
             class="chip"
-            :class="{ 'chip--active': dishType === d }"
-            @click="dishType = d"
+            :class="{ 'chip--active': category === c }"
+            @click="category = category === c ? '' : c"
           >
-            {{ d }}
+            {{ c }}
           </button>
         </div>
       </div>
@@ -327,7 +324,7 @@ onMounted(() => {
         <div v-if="!recommendations.length" class="empty">
           <div class="empty__icon">🥲</div>
           <p>这个组合暂时没有合适的做法</p>
-          <p class="small">可以少选一种食材，或放宽上面的菜系 / 类型筛选</p>
+          <p class="small">可以少选一种食材，或放宽上面的口味 / 分类筛选</p>
         </div>
 
         <article
@@ -348,9 +345,8 @@ onMounted(() => {
                 <span v-if="index === 0" class="badge">最佳匹配</span>
               </div>
               <div class="recipe__tags">
-                <span class="tag">{{ classifyRecipe(recipe.name).cuisine }}</span>
-                <span class="tag">{{ classifyRecipe(recipe.name).dishType }}</span>
                 <span v-for="f in recipe.flavors.split('/')" :key="f" class="tag" :class="candyClass(f)">{{ f }}</span>
+                <span v-for="c in recipe.categories.split('/').filter(Boolean)" :key="c" class="tag">{{ c }}</span>
                 <span class="tag">{{ mealText(recipe.meals) }}</span>
               </div>
             </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextRotation } from '@/utils/wheel'
 
 const props = withDefaults(defineProps<{ items: string[]; size?: number }>(), {
   size: 300,
@@ -156,14 +157,10 @@ function spin(targetIndex?: number): void {
   if (spinning.value || !props.items.length) return
   const n = props.items.length
   const index = typeof targetIndex === 'number' ? targetIndex : Math.floor(Math.random() * n)
-  const angle = (Math.PI * 2) / n
-  // 让第 index 个扇区中心对准顶部指针（-π/2）
-  const targetRotation = -(index + 0.5) * angle
-  const current = rotation % (Math.PI * 2)
   const turns = 5 + Math.floor(Math.random() * 3)
-  let delta = targetRotation - current
-  while (delta < 0) delta += Math.PI * 2
-  const finalRotation = current + turns * Math.PI * 2 + delta
+  // 旋转量必须相对「累计角度 rotation」算，不能相对 rotation % 2π ——
+  // 取模会抹掉已转的圈数，终点可能小于起点，第三转就倒着转回去。
+  const finalRotation = nextRotation(rotation, index, n, turns)
   const duration = 2800 + Math.random() * 500
   const startRotation = rotation
   const startTime = performance.now()

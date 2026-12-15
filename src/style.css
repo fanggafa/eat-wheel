@@ -154,7 +154,8 @@ ul {
 }
 
 .page--with-topbar {
-  padding-top: 0;
+  /* 顶栏本身 margin 归零（吸顶要贴视口边），页面上边距由这里给 */
+  padding-top: 10px;
 }
 
 .page--no-nav {

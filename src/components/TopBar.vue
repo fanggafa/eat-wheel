@@ -38,12 +38,22 @@ function goBack(): void {
   grid-template-columns: 72px 1fr 72px;
   align-items: center;
   height: 52px;
-  margin: 0 -16px 8px;
-  padding: 0 8px;
-  /* 半透明 + 模糊：滚动时底下的糖霜渐变透上来，不会在顶部切出一条硬边 */
-  background: rgba(255, 249, 245, 0.88);
+  /*
+   * 顶栏做成一张「浮动圆角卡片」，而不是一条通栏方板。
+   *
+   * 早先是 margin:0 -16px 铺满整行、没有圆角，于是详情/编辑/新建/候选池/设置
+   * 这五个页面顶上都是一块方角横条，压在一堆 16px 圆角卡片上非常突兀。
+   * 现在和下面的 card 用同一档圆角、同一档底色，并在滚动时浮在内容之上。
+   */
+  margin: 0 0 10px;
+  padding: 0 6px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(249, 185, 200, 0.35);
+  background: rgba(255, 253, 251, 0.92);
   backdrop-filter: blur(10px) saturate(1.3);
+  box-shadow: var(--shadow);
   position: sticky;
+  /* 吸顶位置贴住视口顶边（只有页面初始的 8px 内边距，滚动后无缝） */
   top: 0;
   z-index: 30;
 }

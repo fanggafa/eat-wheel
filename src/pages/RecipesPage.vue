@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDishStore, useUiStore } from '@/stores'
+import { CATEGORY_TAGS, FLAVOR_TAGS, INGREDIENT_TAGS } from '@/types'
 import { candyClass, copyText, dishEmoji, normalizeUrl } from '@/utils/common'
 
 const router = useRouter()
@@ -11,7 +12,9 @@ const ui = useUiStore()
 const keyword = ref('')
 const flavor = ref('')
 const ingredient = ref('')
-const sort = ref<'recent' | 'name'>('recent')
+const category = ref('')
+/** '' 表示不排序，保持数据本身的顺序。默认排序不该替用户做决定。 */
+const sort = ref<'' | 'recent' | 'name'>('')
 const onlyFavorite = ref(false)
 
 /**
@@ -27,17 +30,16 @@ const source = computed(() =>
   onlyFavorite.value ? dishStore.favorites : dishStore.dishes,
 )
 
-const flavorChips = computed(() => {
-  const found = new Set<string>()
-  source.value.forEach((d) => d.flavorTags.forEach((t) => found.add(t)))
-  return Array.from(found)
-})
-
-const ingredientChips = computed(() => {
-  const found = new Set<string>()
-  source.value.forEach((d) => d.ingredientTags.forEach((t) => found.add(t)))
-  return Array.from(found).slice(0, 24)
-})
+/**
+ * 筛选项直接来自标签常量，不从当前数据里现算。
+ *
+ * 之前是扫 source 里出现过的 tag 再生成 chip，于是只看收藏（几道菜）时
+ * 选项就只剩两三个，用户看到的就是「筛选项显示不全」。常量是全集，
+ * 选中后没有结果由列表给出空态，不会让选项消失。
+ */
+const flavorChips = FLAVOR_TAGS
+const ingredientChips = INGREDIENT_TAGS
+const categoryChips = CATEGORY_TAGS
 
 const filtered = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
@@ -49,16 +51,24 @@ const filtered = computed(() => {
     }
     if (flavor.value && !d.flavorTags.includes(flavor.value)) return false
     if (ingredient.value && !d.ingredientTags.includes(ingredient.value)) return false
+    if (category.value && !d.categoryTags.includes(category.value)) return false
     return true
   })
   list = [...list]
   if (sort.value === 'recent') list.sort((a, b) => b.createdAt - a.createdAt)
-  else list.sort((a, b) => a.name.localeCompare(b.name, 'zh'))
+  else if (sort.value === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'zh'))
   return list
 })
 
-const hasFilter = computed(() => Boolean(keyword.value.trim() || flavor.value || ingredient.value))
+const hasFilter = computed(() =>
+  Boolean(keyword.value.trim() || flavor.value || ingredient.value || category.value),
+)
 const hasAnyRecipe = computed(() => dishStore.dishes.length > 0)
+
+async function toggleFavorite(id: string): Promise<void> {
+  const now = await dishStore.toggleFavorite(id)
+  ui.showToast(now ? '已收藏' : '已取消收藏')
+}
 
 async function openVideo(url: string): Promise<void> {
   window.open(normalizeUrl(url), '_blank', 'noopener,noreferrer')
@@ -73,6 +83,7 @@ function clearFilters(): void {
   keyword.value = ''
   flavor.value = ''
   ingredient.value = ''
+  category.value = ''
 }
 
 onMounted(() => {
@@ -137,6 +148,24 @@ onMounted(() => {
           </button>
         </div>
       </div>
+      <div v-if="categoryChips.length" class="filters__row">
+        <span class="filters__label">分类</span>
+        <div class="filters__scroll">
+          <button type="button" class="chip" :class="{ 'chip--active': !category }" @click="category = ''">
+            不限
+          </button>
+          <button
+            v-for="c in categoryChips"
+            :key="c"
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': category === c }"
+            @click="category = category === c ? '' : c"
+          >
+            {{ c }}
+          </button>
+        </div>
+      </div>
       <div class="filters__sort">
         <span class="small muted">共 {{ filtered.length }} 道</span>
         <div class="filters__sort-btns">
@@ -152,7 +181,7 @@ onMounted(() => {
             type="button"
             class="chip"
             :class="{ 'chip--active': sort === 'recent' }"
-            @click="sort = 'recent'"
+            @click="sort = sort === 'recent' ? '' : 'recent'"
           >
             最近添加
           </button>
@@ -160,7 +189,7 @@ onMounted(() => {
             type="button"
             class="chip"
             :class="{ 'chip--active': sort === 'name' }"
-            @click="sort = 'name'"
+            @click="sort = sort === 'name' ? '' : 'name'"
           >
             按菜名
           </button>
@@ -199,6 +228,15 @@ onMounted(() => {
               </span>
             </div>
           </div>
+          <button
+            type="button"
+            class="recipe__fav"
+            :class="{ 'recipe__fav--on': recipe.isFavorite }"
+            :aria-label="recipe.isFavorite ? '取消收藏' : '收藏'"
+            @click.stop="toggleFavorite(recipe.id)"
+          >
+            {{ recipe.isFavorite ? '★' : '☆' }}
+          </button>
         </div>
         <p v-if="recipe.ingredientTags.length" class="recipe__ings">
           {{ recipe.ingredientTags.join('、') }}
@@ -333,6 +371,29 @@ onMounted(() => {
   font-size: 28px;
   line-height: 1.2;
   flex-shrink: 0;
+}
+
+.recipe__fav {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  margin: -4px -4px 0 0;
+  border: none;
+  background: transparent;
+  font-size: 19px;
+  line-height: 1;
+  color: rgba(160, 44, 72, 0.32);
+  cursor: pointer;
+  border-radius: 50%;
+  transition: color 0.15s ease, transform 0.12s ease;
+}
+
+.recipe__fav--on {
+  color: #c93e60;
+}
+
+.recipe__fav:active {
+  transform: scale(0.86);
 }
 
 .recipe__main {
