@@ -90,13 +90,25 @@ history 模式刷新子路由必然 404。hash 模式配合 `base: './'`，部�
 | `mealLogs` | `id` | `by-dateKey`、`by-loggedAt` | 饮食记录 |
 | `ingredientRecipes` | `ingredientKey` | — | **预留未用**（食材做法是内置知识库，不需要入库） |
 
+**`dishes` 与 `recipes` 必须成对写入。** 两表以 `dishName` 同名关联，凡是往一边写，
+都要顺手把另一边补齐，否则会出现「候选池有这道菜、菜谱页却是空的」这种断层：
+
+| 入口 | 写 `dishes` | 写 `recipes` |
+|---|---|---|
+| 候选池「＋ 添加」 | ✅ | ✅ 落一条空步骤的同名壳，等用户补做法 |
+| 食材页点「☆ 收藏」 | ✅ 补进候选池 | ✅ 存做法 |
+| 菜谱页新建 | — | ✅ |
+
+两处都先查重再写（`findByName` / `dishes.some(d => d.name === ...)`），
+重复操作不会产生同名两条，也不会覆盖用户已经写好的步骤。
+
 `src/db/index.ts` 用 `idb` 的 `openDB` 封装，导出的函数都是裸 CRUD：
 `getAllDishes` / `putDish` / `deleteDish`、`getAllRecipes` / `putRecipe` / `deleteRecipe`、
 `getAllLogs` / `getLogsByDate` / `putLog` / `deleteLog`。
 
 ### 4.2 预设菜品种子：带版本号的幂等刷新
 
-`SEED_VERSION`（当前 **2**）+ localStorage key `what-to-eat-seed-version`。
+`SEED_VERSION`（当前 **3**）+ localStorage key `what-to-eat-seed-version`。
 
 ```ts
 async function seedPresets(): Promise<void> {
@@ -124,7 +136,7 @@ async function seedPresets(): Promise<void> {
 | 数据 | 数量 | 来源 |
 |---|---|---|
 | 预设菜品 | **67** | `src/db/seed.ts` 的 `SEED_TUPLES` |
-| 食材 | **30**（5 组） | `src/db/knowledge.ts` 的 `INGREDIENT_GROUPS` |
+| 食材 | **80**（8 组） | `src/db/knowledge.ts` 的 `INGREDIENT_GROUPS` |
 | 本地做法 | **101** | `src/db/knowledge.ts` 的 `RAW` |
 
 `SEED_TUPLES` 用紧凑元组存：`[菜名, 餐段码(b/l/d), 口味, 食材, 分类]`，多值用 `/` 分隔，
@@ -322,7 +334,7 @@ what-to-eat/
 │   ├── check-pr.mjs            PR 模板类型项与分支前缀一致性校验
 │   ├── pr-url.mjs              生成预填标题的 compare 链接 + 改动说明
 │   ├── shots.mjs               截图脚本（人工核对视觉用，输出到 shots/）
-│   └── e2e-check.mjs           Playwright 冒烟验收（31 项）
+│   └── e2e-check.mjs           Playwright 冒烟验收（38 项）
 ├── src/
 │   ├── components/             5 个共享组件
 │   ├── composables/useInstall.ts   安装状态（单例，模块级 ref）

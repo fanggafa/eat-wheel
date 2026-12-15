@@ -2,12 +2,13 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { CUISINES, DISH_TYPES, INGREDIENT_GROUPS } from '@/db/knowledge'
-import { useRecipeStore, useUiStore } from '@/stores'
-import type { SuggestedRecipe } from '@/types'
+import { useDishStore, useRecipeStore, useUiStore } from '@/stores'
+import type { MealTime, SuggestedRecipe } from '@/types'
 import { candyClass, dishEmoji, parseMealTimes } from '@/utils/common'
 import { recommendByIngredients } from '@/utils/ai'
 
 const router = useRouter()
+const dishStore = useDishStore()
 const recipeStore = useRecipeStore()
 const ui = useUiStore()
 
@@ -94,20 +95,37 @@ async function collect(recipe: SuggestedRecipe): Promise<void> {
       .flatMap((t) => t.split('/'))
       .map((t) => t.trim())
       .filter(Boolean)
+    const mealTimes = parseMealTimes(recipe.mealTime)
     await recipeStore.create({
       dishName: recipe.name,
       videoUrl: '',
       steps: recipe.stepsBrief,
       ingredients: recipe.ingredients ?? [],
       flavorTags: Array.from(new Set(tags)),
-      mealTimes: parseMealTimes(recipe.mealTime),
+      mealTimes,
     })
-    ui.showToast('已收藏到菜谱')
+    // 收藏进菜谱的同时补进候选池：只收藏不进池的话，这道菜永远转不到，
+    // 「推荐 → 收藏 → 转盘」这条链路就断在最后一步。
+    await ensureInPool(recipe, mealTimes)
+    ui.showToast(`已收藏「${recipe.name}」，也放进候选池了`)
   } catch {
     ui.showToast('收藏失败，请重试')
   } finally {
     savingName.value = ''
   }
+}
+
+/** 把推荐菜补进候选池；已在池里就跳过，不重复添加。 */
+async function ensureInPool(recipe: SuggestedRecipe, mealTimes: MealTime[]): Promise<void> {
+  await dishStore.load()
+  if (dishStore.dishes.some((d) => d.name === recipe.name)) return
+  await dishStore.create({
+    name: recipe.name,
+    mealTimes,
+    flavorTags: recipe.flavor.split('/').map((f) => f.trim()).filter(Boolean),
+    ingredientTags: [],
+    categoryTags: [],
+  })
 }
 
 function isSaved(name: string): boolean {
@@ -130,6 +148,62 @@ onMounted(() => {
       <span class="search__icon">🔍</span>
       <input v-model="search" class="search__input" type="search" placeholder="搜索食材，如 鸡蛋 / 番茄" />
     </div>
+
+    <!--
+      菜系 / 类型放到食材上面。
+      原来它排在食材分组之后，而且只在勾了食材（selected.length）才出现：
+      用户看到的先后顺序变成了「先挑食材，再发现还能按菜系筛」，
+      但菜系/类型才是「今天想吃什么路子」的前提，应该先定。
+      现在提到顶部并常显，选不选具体食材都能先收窄范围。
+    -->
+    <section class="filters">
+      <div class="filters__row">
+        <span class="filters__label">菜系</span>
+        <div class="filters__scroll">
+          <button
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': cuisine === '不限' }"
+            @click="cuisine = '不限'"
+          >
+            不限
+          </button>
+          <button
+            v-for="c in CUISINES"
+            :key="c"
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': cuisine === c }"
+            @click="cuisine = c"
+          >
+            {{ c }}
+          </button>
+        </div>
+      </div>
+      <div class="filters__row">
+        <span class="filters__label">类型</span>
+        <div class="filters__scroll">
+          <button
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': dishType === '不限' }"
+            @click="dishType = '不限'"
+          >
+            不限
+          </button>
+          <button
+            v-for="d in DISH_TYPES"
+            :key="d"
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': dishType === d }"
+            @click="dishType = d"
+          >
+            {{ d }}
+          </button>
+        </div>
+      </div>
+    </section>
 
     <div v-if="selected.length" class="selected card">
       <div class="selected__head">
@@ -215,55 +289,6 @@ onMounted(() => {
     </section>
 
     <template v-if="selected.length">
-      <section class="filters">
-        <div class="filters__row">
-          <span class="filters__label">菜系</span>
-          <div class="filters__scroll">
-            <button
-              type="button"
-              class="chip"
-              :class="{ 'chip--active': cuisine === '不限' }"
-              @click="cuisine = '不限'"
-            >
-              不限
-            </button>
-            <button
-              v-for="c in CUISINES"
-              :key="c"
-              type="button"
-              class="chip"
-              :class="{ 'chip--active': cuisine === c }"
-              @click="cuisine = c"
-            >
-              {{ c }}
-            </button>
-          </div>
-        </div>
-        <div class="filters__row">
-          <span class="filters__label">类型</span>
-          <div class="filters__scroll">
-            <button
-              type="button"
-              class="chip"
-              :class="{ 'chip--active': dishType === '不限' }"
-              @click="dishType = '不限'"
-            >
-              不限
-            </button>
-            <button
-              v-for="d in DISH_TYPES"
-              :key="d"
-              type="button"
-              class="chip"
-              :class="{ 'chip--active': dishType === d }"
-              @click="dishType = d"
-            >
-              {{ d }}
-            </button>
-          </div>
-        </div>
-      </section>
-
       <section class="results">
         <h2 class="section-title">
           推荐做法 <small>{{ recommendations.length }} 条</small>
@@ -419,7 +444,7 @@ onMounted(() => {
   align-items: center;
   min-height: 40px;
   /* 左内边距多留 10px 给选中态的竖条，右内边距烧掉角标位置，
-     文字区域才不会被角标挤成两行（「肉禽水产」四个字必须一行放得下）。 */
+     文字区域才不会被角标挤成两行（「豆制品」三个字也要一行放得下）。 */
   padding: 8px 20px 8px 10px;
   border-radius: 12px;
   font-size: 13px;

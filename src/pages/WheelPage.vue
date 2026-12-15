@@ -168,16 +168,18 @@ onBeforeUnmount(() => {
   <div class="page wheel-page">
     <header class="hero">
       <div class="hero__main">
-        <h1 class="hero__title">
-          <img class="hero__logo" src="/icons/favicon.svg" alt="" width="26" height="26" />
-          <span>今天吃什么</span>
-        </h1>
+        <div class="hero__titlerow">
+          <h1 class="hero__title">
+            <img class="hero__logo" src="/icons/favicon.svg" alt="" width="26" height="26" />
+            <span>今天吃什么</span>
+          </h1>
+          <!-- 版本徽章贴在标题的右下角（贴着标题行下沿、紧跟标题文字之后），
+               读起来是标题的脚注；不飘到屏幕最右上角去跟「添加菜品」抢位置。 -->
+          <span class="hero__version">v{{ version }}</span>
+        </div>
         <p class="hero__sub">转一下，交给运气决定</p>
       </div>
-      <div class="hero__side">
-        <span class="hero__version">v{{ version }}</span>
-        <router-link to="/pool?add=1" class="btn btn--soft btn--sm">＋ 添加菜品</router-link>
-      </div>
+      <router-link to="/pool?add=1" class="btn btn--soft btn--sm hero__add">＋ 添加菜品</router-link>
     </header>
 
     <button type="button" class="filter-bar" @click="drawerVisible = true">
@@ -287,6 +289,14 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+/* 标题 + 版本徽章同一行。徽章贴标题的右下角：
+   底部对齐到标题行的下沿，读起来是「标题的脚注」，不会顶到第一行上方去。 */
+.hero__titlerow {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
 .hero__title {
   display: flex;
   align-items: center;
@@ -314,15 +324,15 @@ onBeforeUnmount(() => {
   box-shadow: 0 2px 8px rgba(201, 62, 96, 0.22);
 }
 
-.hero__side {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+.hero__add {
   flex-shrink: 0;
 }
 
 .hero__version {
+  flex-shrink: 0;
+  /* 贴标题右下角：align-items:flex-end 已经把它压到行底，
+     再留 3px 让它别和标题的降部粘在一起。 */
+  margin-bottom: 3px;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.3px;
@@ -414,10 +424,12 @@ onBeforeUnmount(() => {
 }
 
 .spin-again {
-  margin-top: 10px;
+  /* .btn 是 inline-flex（行内级盒子），margin: auto 对行内级盒子不生效，
+     所以按钮会被 max-width 卡在左边 —— 实测左边距 16、右边距 54。
+     这里改成块级 flex，margin auto 才真的能居中。 */
+  display: flex;
+  margin: 10px auto 0;
   max-width: 320px;
-  margin-left: auto;
-  margin-right: auto;
 }
 
 .result {

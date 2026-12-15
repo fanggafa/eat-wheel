@@ -49,15 +49,13 @@ onMounted(async () => {
       </div>
     </section>
 
-    <router-link to="/pool?add=1" class="card add-card">
-      <span class="add-card__emoji">➕</span>
-      <span class="add-card__main">
-        <strong>添加菜品</strong>
-        <small>想吃的没在候选池里？加进来就能转到</small>
-      </span>
-      <span class="add-card__arrow">›</span>
-    </router-link>
-
+    <!--
+      早先这里单独放了一张「添加菜品」大卡片，指向 /pool?add=1，
+      下面又有一行「候选池管理」指向 /pool —— 两个入口通向同一个页面，
+      用户看到的是「两个候选池」，还得猜区别在哪。
+      添加菜品本来就是候选池里的操作，所以只留候选池这一行，
+      加菜按钮由候选池页自己的「＋ 添加」承担。
+    -->
     <section class="menu card">
       <router-link to="/pool" class="menu__row">
         <span class="menu__icon">🗂️</span>
@@ -148,52 +146,6 @@ onMounted(async () => {
   margin-top: 2px;
 }
 
-.add-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 14px;
-  transition: transform 0.12s ease;
-  border: 1.5px dashed rgba(201, 62, 96, 0.32);
-  background: linear-gradient(120deg, #fff6f8 0%, #fffdf8 100%);
-}
-
-.add-card:active {
-  transform: scale(0.985);
-}
-
-.add-card__emoji {
-  font-size: 26px;
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, var(--candy-berry) 0%, var(--candy-lemon) 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.add-card__main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.add-card__main strong {
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.add-card__main small {
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.5;
-}
-
-.add-card__arrow,
 .menu__arrow {
   color: #d9c3c9;
   font-size: 20px;

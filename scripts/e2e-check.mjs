@@ -72,6 +72,25 @@ check('底部导航 5 项', (await page.locator('.nav .nav__item').count()) === 
 check('转盘页标题有图标', (await page.locator('.hero__logo').count()) === 1)
 const heroVersion = await page.locator('.hero__version').innerText().catch(() => '')
 check('转盘页显示版本号徽章', /^v\d+\.\d+\.\d+$/.test(heroVersion.trim()), `实际：${heroVersion || '(无)'}`)
+// 徽章要跟着标题，不能飘到屏幕最右上角（那是「筛选/按钮」的位置，不是版本号的位置）
+const versionPlaced = await page.evaluate(() => {
+  const t = document.querySelector('.hero__title')
+  const v = document.querySelector('.hero__version')
+  if (!t || !v) return { ok: false, why: '元素缺失' }
+  const tr = t.getBoundingClientRect()
+  const vr = v.getBoundingClientRect()
+  return {
+    ok: Math.abs(vr.top - tr.top) < 24 && vr.left >= tr.right - 1,
+    sameRow: Math.abs(vr.top - tr.top) < 24,
+    rightOfTitle: vr.left >= tr.right - 1,
+    gap: Math.round(vr.left - tr.right),
+  }
+})
+check(
+  '版本徽章贴在标题右侧',
+  versionPlaced.ok,
+  `同行=${versionPlaced.sameRow} 在标题右侧=${versionPlaced.rightOfTitle} 间距=${versionPlaced.gap}px`,
+)
 await shot('01-wheel')
 
 // 2. 转一次
@@ -126,7 +145,32 @@ await shot('05-recipes')
 await page.goto(BASE + '/#/ingredients', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
 const ingredientsText = await page.locator('body').innerText()
-check('食材页有 5 大食材分组', ['肉禽水产', '蔬菜菌菇', '蛋奶豆', '主食', '水果'].every((g) => ingredientsText.includes(g)))
+// 分类要分准：想吃虾的人不该先去「肉禽水产」里翻，
+// 所以肉/水产、蔬菜/菌菇、蛋奶/豆制品各自独立成组。
+check(
+  '食材页 8 大食材分组',
+  ['肉禽', '水产', '蔬菜', '菌菇', '蛋奶', '豆制品', '主食', '水果'].every((g) =>
+    ingredientsText.includes(g),
+  ),
+)
+
+// 菜系 / 类型必须在食材分组之上，而且没选食材时就要可见。
+// 它俩是「今天想吃什么路子」的前提，排在食材下面等于让人先挑食材再发现还能筛菜系。
+const filterPlacement = await page.evaluate(() => {
+  const f = document.querySelector('.filters')
+  const g = document.querySelector('.groups')
+  if (!f || !g) return { ok: false, why: '元素缺失' }
+  return {
+    ok: f.getBoundingClientRect().top < g.getBoundingClientRect().top,
+    filtersTop: Math.round(f.getBoundingClientRect().top),
+    groupsTop: Math.round(g.getBoundingClientRect().top),
+  }
+})
+check(
+  '菜系/类型排在食材上方',
+  filterPlacement.ok,
+  `filters=${filterPlacement.filtersTop} groups=${filterPlacement.groupsTop}`,
+)
 // 选择器必须写对。早先这里写的是 .ingredient-chip（页面上根本没有这个类），
 // count() 为 0 → 整个 if 块被跳过 → 检查项悄悄消失，当时号称 17 项其实缺了这一项。
 // 所以先断言「找得到 chip」，再断言点击后的效果，任何一步找不到都算失败。
@@ -143,6 +187,20 @@ if (chipCount > 0) {
   // 推荐结果必须真的引用了选中的食材，否则「有结果」是假阳性
   const recText = await page.locator('.results').innerText().catch(() => '')
   check('推荐结果按食材命中', /主要食材/.test(recText), recText.slice(0, 120))
+
+  // 收藏推荐菜必须同时进候选池，否则「推荐 → 收藏 → 转盘」断在最后一步：
+  // 菜谱里有了，转盘永远转不到它。
+  const recName = await page.locator('.recipe .recipe__name-row h3').first().innerText()
+  await page.locator('.recipe .fav').first().click()
+  await page.waitForTimeout(1200)
+  await page.goto(BASE + '/#/pool', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(900)
+  const poolAfterFav = await page.locator('body').innerText()
+  check(
+    '收藏推荐菜后进入候选池',
+    poolAfterFav.includes(recName.trim()),
+    `收藏「${recName.trim()}」，候选池里${poolAfterFav.includes(recName.trim()) ? '有' : '没有'}`,
+  )
   await shot('06-ingredients')
 }
 
@@ -159,11 +217,51 @@ const jumpCount = await page.locator('.jump__item').count()
 check('候选池有分类跳转条', jumpCount >= 2, `jump=${jumpCount}`)
 await shot('07-pool')
 
+// 添加弹层必须居中，且「添加到候选池」按钮要在屏幕内。
+// 贴底 + 表单字段多的时候，按钮会被顶出视口（截图里只露出半截），点都点不到。
+await page.goto(BASE + '/#/pool?add=1', { waitUntil: 'networkidle' })
+await page.waitForTimeout(900)
+const sheetGeo = await page.evaluate(() => {
+  const sheet = document.querySelector('.sheet')
+  const btn = document.querySelector('.sheet__foot .btn--primary')
+  if (!sheet || !btn) return { ok: false, why: '元素缺失' }
+  const s = sheet.getBoundingClientRect()
+  const b = btn.getBoundingClientRect()
+  return {
+    ok: Math.abs(s.top - (window.innerHeight - s.bottom)) <= 3 && b.bottom <= window.innerHeight && b.top >= 0,
+    topGap: Math.round(s.top),
+    bottomGap: Math.round(window.innerHeight - s.bottom),
+    btnBottom: Math.round(b.bottom),
+    viewportH: window.innerHeight,
+  }
+})
+check(
+  '添加弹层居中且按钮在屏内',
+  sheetGeo.ok,
+  `上 ${sheetGeo.topGap} / 下 ${sheetGeo.bottomGap}，按钮底 ${sheetGeo.btnBottom} / 屏高 ${sheetGeo.viewportH}`,
+)
+
+// 加菜必须同时落一条同名菜谱：只写 dishes 的话，菜谱页永远看不到这道菜，
+// 用户会以为「加了菜却没有菜谱，还得再加一次」。
+const NEW_DISH = '验收测试番茄牛腩'
+await page.locator('.sheet input[type="text"]').first().fill(NEW_DISH)
+await page.locator('.sheet .chip', { hasText: '晚餐' }).first().click()
+await page.locator('.sheet__foot .btn--primary').click()
+await page.waitForTimeout(1200)
+await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
+await page.waitForTimeout(900)
+const recipesAfterAdd = await page.locator('body').innerText()
+check('加菜后菜谱页出现同名菜谱', recipesAfterAdd.includes(NEW_DISH), recipesAfterAdd.slice(0, 160))
+
 // 8. 我的页
 await page.goto(BASE + '/#/my', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
 const myText = await page.locator('body').innerText()
-check('我的页有加菜入口', myText.includes('添加菜品'))
+// 加菜只有一个入口，就在候选池里。早先「添加菜品」大卡片和「候选池管理」行
+// 同时指向 /pool，用户看到的是「两个候选池」，还得猜区别。
+const poolLinks = await page.locator('a[href*="/pool"]').count()
+check('我的页只有一个候选池入口', poolLinks === 1, `pool 链接数=${poolLinks}`)
+check('候选池入口带加菜能力', myText.includes('候选池管理'))
 // 安装入口从「页面顶部横幅」挪进了设置页（顶部横幅会把整页顶出屏幕，见 §3.1）。
 // 所以这里断言的是「我的页能进设置」，安装本体在下一段单独验。
 check('我的页有设置入口', myText.includes('设置'), myText.slice(0, 200))
@@ -208,6 +306,18 @@ if (wheelCanvasBox) {
     () => document.documentElement.scrollHeight - window.innerHeight,
   )
   check('转盘页有结果时不溢出', resultOverflow <= 2, `溢出 ${resultOverflow}px`)
+
+  // 「再转一次」必须水平居中。.btn 是 inline-flex，margin:auto 不生效，
+  // 一旦有人改回 margin-left/right，按钮会贴在左边（实测过左 16 / 右 54）。
+  const againCentered = await page.evaluate(() => {
+    const el = document.querySelector('.spin-again')
+    if (!el) return { ok: false, why: '没找到 .spin-again' }
+    const r = el.getBoundingClientRect()
+    const left = r.left
+    const right = window.innerWidth - r.right
+    return { ok: Math.abs(left - right) <= 2, left: Math.round(left), right: Math.round(right) }
+  })
+  check('再转一次水平居中', againCentered.ok, `左 ${againCentered.left} / 右 ${againCentered.right}`)
 }
 await shot('08c-wheel-fit')
 

@@ -141,13 +141,18 @@ function apply(): void {
 </template>
 
 <style scoped>
+/* 弹层居中，不再贴底。
+   贴底时内容一长就把「确定」按钮推出视口，手指够不到 —— 弹层的操作按钮
+   必须始终在屏幕内。居中 + 自身滚动，头部标题和底部按钮都留在可见区。 */
 .drawer-mask {
   position: fixed;
   inset: 0;
   background: rgba(58, 47, 51, 0.34);
   z-index: 60;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
 }
 
 .drawer {
@@ -155,12 +160,13 @@ function apply(): void {
   max-width: 520px;
   margin: 0 auto;
   background: var(--card);
-  border-radius: 22px 22px 0 0;
-  max-height: 82vh;
+  border-radius: 22px;
+  /* max-height:100% = 遮罩高度减去上下 24px 内边距，弹层永远不超出屏幕；
+     内容超出时由 .drawer__body 自己滚动，底部按钮始终留在可见区。 */
+  max-height: 100%;
   display: flex;
   flex-direction: column;
-  padding-bottom: var(--safe-bottom);
-  box-shadow: 0 -8px 30px rgba(201, 62, 96, 0.14);
+  box-shadow: 0 8px 30px rgba(201, 62, 96, 0.18);
 }
 
 .drawer__head {

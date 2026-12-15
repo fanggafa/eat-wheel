@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useDishStore, useUiStore } from '@/stores'
+import { useDishStore, useRecipeStore, useUiStore } from '@/stores'
 import {
   CATEGORY_TAGS,
   DISH_MEAL_TIMES,
@@ -17,6 +17,7 @@ import { candyClass } from '@/utils/common'
 const route = useRoute()
 const router = useRouter()
 const dishStore = useDishStore()
+const recipeStore = useRecipeStore()
 const ui = useUiStore()
 
 const filter = ref<'all' | 'enabled' | 'custom'>('all')
@@ -123,6 +124,27 @@ function toggleMeal(meal: MealTime): void {
   else form.mealTimes.push(meal)
 }
 
+/**
+ * 保证候选池里的每道菜在菜谱表里都有对应记录。
+ *
+ * 早先添加菜品只写 dishes 表，于是「候选池有这道菜、菜谱页却没有」——
+ * 用户会以为加菜品和加菜谱是两件要做两次的事。这里统一成一件事：
+ * 加菜 → 同时落一条空步骤的同名菜谱，做法留给用户之后补。
+ * 已经存在同名菜谱就不覆盖，免得把用户写好的步骤冲掉。
+ */
+async function ensureRecipeFor(dish: Dish): Promise<void> {
+  await recipeStore.load()
+  if (recipeStore.findByName(dish.name)) return
+  await recipeStore.create({
+    dishName: dish.name,
+    videoUrl: '',
+    steps: '',
+    ingredients: [],
+    flavorTags: dish.flavorTags.slice(),
+    mealTimes: dish.mealTimes.slice(),
+  })
+}
+
 async function submitForm(): Promise<void> {
   const name = form.name.trim()
   if (!name) {
@@ -135,13 +157,16 @@ async function submitForm(): Promise<void> {
   }
   saving.value = true
   try {
-    await dishStore.create({
+    const dish = await dishStore.create({
       name,
       mealTimes: DISH_MEAL_TIMES.filter((m) => form.mealTimes.includes(m)),
       flavorTags: form.flavorTags.slice(),
       ingredientTags: form.ingredientTags.slice(),
       categoryTags: form.categoryTags.slice(),
     })
+    // 加进候选池的同时补一条同名菜谱：只写 dishes 的话，菜谱页永远看不到这道菜，
+    // 用户会以为「加了菜却没有菜谱」。菜谱是空步骤的壳，等用户自己去补做法。
+    await ensureRecipeFor(dish)
     ui.showToast(`已添加「${name}」，马上就能转到`)
     sheetVisible.value = false
     resetForm()
@@ -622,38 +647,36 @@ watch(
   box-shadow: 0 6px 18px rgba(201, 62, 96, 0.26);
 }
 
+/* 弹层居中，不再贴底。
+   贴底 + max-height:88vh 时，表单字段一多（菜名/时段/口味/食材/分类）就把
+   底部「添加到候选池」按钮顶出屏幕 —— 截图里按钮被切掉一半，点都点不到。
+   居中之后上下各留安全边距，内容超出由 .sheet__body 滚动，按钮永远可见。 */
 .sheet-mask {
   position: fixed;
   inset: 0;
   background: rgba(58, 47, 51, 0.34);
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
+  padding: 20px 16px;
   z-index: 70;
 }
 
 .sheet {
   width: 100%;
   max-width: 520px;
-  max-height: 88vh;
+  max-height: 100%;
   background: var(--card);
-  border-radius: 24px 24px 0 0;
+  border-radius: 24px;
   display: flex;
   flex-direction: column;
-  padding-bottom: var(--safe-bottom);
   overflow: hidden;
-  box-shadow: 0 -8px 30px rgba(201, 62, 96, 0.14);
+  box-shadow: 0 8px 30px rgba(201, 62, 96, 0.18);
 }
 
-/* 顶部小把手：底部弹层的通用语汇，一眼就知道「这是可以往下拖走的」。
-   纯装饰，不承担拖拽逻辑（拖拽留给后续，现在主要靠 ✕ 和点遮罩关闭）。 */
+/* 居中弹层不需要「往下拖走」的把手语汇，去掉把手与顶部的圆角暗示 */
 .sheet__grab {
-  width: 40px;
-  height: 4px;
-  border-radius: 999px;
-  background: #e8dade;
-  margin: 10px auto 2px;
-  flex-shrink: 0;
+  display: none;
 }
 
 .sheet__head {
@@ -721,6 +744,13 @@ watch(
   grid-template-columns: 1fr 1.6fr;
   gap: 10px;
   padding-top: 4px;
+  /* 按钮组钉在滚动区底部：表单字段再长也只滚上面那部分，
+     「添加到候选池」永远停在弹层底部，不会被滚出屏幕。 */
+  position: sticky;
+  bottom: 0;
+  background: var(--card);
+  padding-bottom: 4px;
+  margin-top: auto;
 }
 
 .required {
