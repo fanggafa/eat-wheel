@@ -154,8 +154,8 @@ check(
   ),
 )
 
-// 菜系 / 类型必须在食材分组之上，而且没选食材时就要可见。
-// 它俩是「今天想吃什么路子」的前提，排在食材下面等于让人先挑食材再发现还能筛菜系。
+// 筛选必须在食材分组之上，而且没选食材时就要可见。
+// 口味/分类是「今天想吃什么路子」的前提，排在食材下面等于让人先挑食材再发现还能筛。
 const filterPlacement = await page.evaluate(() => {
   const f = document.querySelector('.filters')
   const g = document.querySelector('.groups')
@@ -167,9 +167,19 @@ const filterPlacement = await page.evaluate(() => {
   }
 })
 check(
-  '菜系/类型排在食材上方',
+  '筛选排在食材上方',
   filterPlacement.ok,
   `filters=${filterPlacement.filtersTop} groups=${filterPlacement.groupsTop}`,
+)
+// 食材页原来用「菜系 / 类型」（川菜、汤羹），那是按菜名正则猜的，既不是数据字段，
+// 也和菜谱页的筛选项对不上 —— 同一个概念两套筛法就是「筛选冲突」的根源。
+// 现在两页统一用菜品自己的标签：口味 / 分类。
+const ingFilterLabels = await page.locator('.filters__label').allInnerTexts()
+check(
+  '食材页用口味/分类筛选',
+  ['口味', '分类'].every((t) => ingFilterLabels.some((r) => r.trim() === t)) &&
+    !ingFilterLabels.some((r) => /菜系|类型/.test(r)),
+  ingFilterLabels.join('/'),
 )
 // 选择器必须写对。早先这里写的是 .ingredient-chip（页面上根本没有这个类），
 // count() 为 0 → 整个 if 块被跳过 → 检查项悄悄消失，当时号称 17 项其实缺了这一项。
@@ -363,6 +373,79 @@ if (wheelCanvasBox) {
   check('再转一次水平居中', againCentered.ok, `左 ${againCentered.left} / 右 ${againCentered.right}`)
 }
 await shot('08c-wheel-fit')
+
+// 采样 canvas 里指针正下方那一小条的颜色，就能知道转盘停在了哪个扇区。
+// 只比 toDataURL 长度是不够的 —— 画布倒着转回去同样会让像素变化，
+// 之前就是靠那种断言把「第三次没转起来」漏掉的。
+async function pointerSector() {
+  return page.evaluate(() => {
+    const c = document.querySelector('.wheel-wrap canvas')
+    if (!c) return null
+    const ctx = c.getContext('2d')
+    const dpr = c.width / c.getBoundingClientRect().width
+    const cx = c.width / 2
+    // 指针在顶部，取半径 0.6 处的一点
+    const r = (c.height / 2) * 0.6
+    const d = ctx.getImageData(Math.round(cx), Math.round(c.height / 2 - r), 1, 1).data
+    return `${d[0]},${d[1]},${d[2]}`
+  })
+}
+
+// 连转 3 次，每次都必须是「换了个扇区」且能停下来。
+// 真正的方向数学由 scripts/check-wheel.mjs 断言；这里验端到端确实在动。
+const settleSectors = [await pointerSector()]
+for (let i = 0; i < 3; i++) {
+  const again = page.locator('.spin-again')
+  if (!(await again.count())) break
+  await again.click()
+  await page.waitForTimeout(3900)
+  settleSectors.push(await pointerSector())
+}
+const distinct = new Set(settleSectors.filter(Boolean)).size
+check(
+  '连续再转都能停下且落到扇区',
+  settleSectors.every(Boolean) && distinct >= 2,
+  `落点 ${settleSectors.join(' → ')}（${distinct} 种）`,
+)
+
+// 顶栏必须是圆角浮动卡片，不能是通栏方板。
+// 早先 margin:0 -16px + 无圆角，详情/编辑/新建/候选池/设置五个页面顶上都是方角横条。
+await page.goto(BASE + '/#/pool', { waitUntil: 'networkidle' })
+await page.waitForTimeout(900)
+const barGeo = await page.evaluate(() => {
+  const el = document.querySelector('.topbar')
+  if (!el) return { ok: false, why: '没有 .topbar' }
+  const cs = getComputedStyle(el)
+  const r = el.getBoundingClientRect()
+  return {
+    radius: parseFloat(cs.borderTopLeftRadius) || 0,
+    inset: Math.round(r.left),
+    width: Math.round(r.width),
+    vw: window.innerWidth,
+  }
+})
+check(
+  '顶栏是有圆角的浮动卡片',
+  barGeo.radius >= 8 && barGeo.inset > 0 && barGeo.width < barGeo.vw,
+  `圆角 ${barGeo.radius} / 左 ${barGeo.inset} / 宽 ${barGeo.width} / 屏 ${barGeo.vw}`,
+)
+
+// 菜谱页：卡片自带收藏按钮，且默认不替用户选中排序
+await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
+await page.waitForTimeout(1100)
+const favBtnCount = await page.locator('.recipe__fav').count()
+check('菜谱卡片有收藏按钮', favBtnCount > 0, `按钮数 ${favBtnCount}`)
+const defaultSort = await page.evaluate(() =>
+  [...document.querySelectorAll('.filters__sort-btns .chip--active')].map((e) => e.textContent.trim()),
+)
+check('默认不选中排序', defaultSort.length === 0, `选中 ${JSON.stringify(defaultSort)}`)
+const filterRows = await page.locator('.filters__label').allInnerTexts()
+check(
+  '菜谱页筛选齐全（口味/食材/分类）',
+  ['口味', '食材', '分类'].every((t) => filterRows.some((r) => r.trim() === t)),
+  filterRows.join('/'),
+)
+await shot('09-recipes-filters')
 
 // 9. 直接打开子页，返回不退出应用
 const sub = await context.newPage()

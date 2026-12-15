@@ -257,14 +257,15 @@ dishStore.filter(filters)   →  candidates（全部已启用候选）
         ↓
 recommendByIngredients(selected)   ← src/utils/ai.ts
         ↓
-lookupKnowledge(selected)          ← src/db/knowledge.ts
-        ↓ 按「命中食材数」降序，取前 8
+CATALOG（src/db/catalog.ts，323 道）
+        ↓ 按「命中食材数」降序，同分按菜名 localeCompare('zh')，取前 8
+        ↓ 再按口味 / 分类过滤（与菜谱页同一组 FLAVOR_TAGS / CATEGORY_TAGS）
 SuggestedRecipe[]
 ```
 
 **`src/utils/ai.ts` 的名字是历史遗留**，里面**没有任何 AI**：
-16 行代码，只是给本地知识库套了层 try/catch 和命名。
-看到这个文件名不要以为项目接了模型 —— 规格明确禁止联网 AI 与 API Key。
+只是给本地 catalog 套了层命名。看到这个文件名不要以为项目接了模型 ——
+规格明确禁止联网 AI 与 API Key。
 
 ### 6.4 记录页的「行内编辑」
 
