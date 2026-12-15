@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { useDishStore, useLogStore, useRecipeStore, useUiStore } from '@/stores'
-import { useInstall } from '@/composables/useInstall'
+import { useDishStore, useLogStore, useRecipeStore } from '@/stores'
 
 const dishStore = useDishStore()
 const logStore = useLogStore()
 const recipeStore = useRecipeStore()
-const ui = useUiStore()
-const { isIOS, standalone, installed, canInstall, install } = useInstall()
 
 // 构建期常量，见 vite.config.ts 的 define 与 src/env.d.ts 的声明。
 const version = __APP_VERSION__
@@ -20,32 +17,6 @@ const greeting = computed(() => {
   if (h < 18) return '下午好，今天吃点什么？'
   return '晚上好，今天吃点什么？'
 })
-
-const installHint = computed(() => {
-  if (installed.value || standalone.value) return '已安装到桌面'
-  if (isIOS.value) return '分享 → 添加到主屏幕'
-  if (canInstall.value) return '一键安装到桌面'
-  return '通过浏览器菜单安装到桌面'
-})
-
-async function handleInstall(): Promise<void> {
-  if (installed.value || standalone.value) {
-    ui.showToast('已经在桌面上了')
-    return
-  }
-  if (isIOS.value) {
-    ui.showToast('分享 → 添加到主屏幕')
-    return
-  }
-  const result = await install()
-  if (result === 'accepted') {
-    ui.showToast('安装成功')
-  } else if (result === 'dismissed') {
-    ui.showToast('已取消安装')
-  } else {
-    ui.showToast('当前浏览器暂不支持一键安装，请用浏览器菜单安装')
-  }
-}
 
 onMounted(async () => {
   await Promise.all([
@@ -81,8 +52,8 @@ onMounted(async () => {
     <router-link to="/pool?add=1" class="card add-card">
       <span class="add-card__emoji">➕</span>
       <span class="add-card__main">
-        <strong>加一道自己的菜</strong>
-        <small>想吃的没在候选池里？自己加一道，马上能转到</small>
+        <strong>添加菜品</strong>
+        <small>想吃的没在候选池里？加进来就能转到</small>
       </span>
       <span class="add-card__arrow">›</span>
     </router-link>
@@ -94,12 +65,12 @@ onMounted(async () => {
         <span class="menu__hint">{{ dishStore.dishes.length }} 道</span>
         <span class="menu__arrow">›</span>
       </router-link>
-      <button type="button" class="menu__row" @click="handleInstall">
-        <span class="menu__icon">📲</span>
-        <span class="menu__label">安装到桌面</span>
-        <span class="menu__hint">{{ installHint }}</span>
+      <router-link to="/settings" class="menu__row">
+        <span class="menu__icon">⚙️</span>
+        <span class="menu__label">设置</span>
+        <span class="menu__hint">安装 · 数据</span>
         <span class="menu__arrow">›</span>
-      </button>
+      </router-link>
     </section>
 
     <p class="foot">所有数据只保存在这台设备本地，不上传、不同步、不联网推荐。</p>

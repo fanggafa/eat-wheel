@@ -38,6 +38,47 @@ const counts = computed(() => ({
   custom: dishStore.dishes.filter((d) => !d.isPreset).length,
 }))
 
+/*
+ * 按食材类型把候选池分组。
+ *
+ * 之前是一整条平铺的列表：67 道预设菜一路排下去，找「虾」类要滑十几屏，
+ * 「菜一多要滑动半天才能看完」说的就是这个（图7）。
+ *
+ * 分组规则：一道菜可能带多个食材标签，归到它命中的第一个 INGREDIENT_TAGS 里，
+ * 保证每道菜只出现一次（否则同一道菜在几个分类里重复，反而更难找）。
+ * 一个标签都没有的（比如只填了口味）落到「其他」，不能丢。
+ *
+ * 顺序跟 INGREDIENT_TAGS 一致，用户心里的分类顺序和筛选抽屉里一样。
+ */
+const groupedDishes = computed(() => {
+  const list = dishes.value
+  const buckets = new Map<string, Dish[]>()
+  for (const tag of INGREDIENT_TAGS) buckets.set(tag, [])
+  const others: Dish[] = []
+
+  for (const dish of list) {
+    const tag = INGREDIENT_TAGS.find((t) => dish.ingredientTags.includes(t))
+    if (tag) buckets.get(tag)!.push(dish)
+    else others.push(dish)
+  }
+
+  const result = [...buckets.entries()]
+    .filter(([, items]) => items.length > 0)
+    .map(([title, items]) => ({ title, key: `ing-${title}`, items }))
+
+  if (others.length) result.push({ title: '其他', key: 'ing-others', items: others })
+  return result
+})
+
+/** 分类跳转：点一下滚到对应分组，不用一路滑 */
+function jumpTo(key: string): void {
+  const el = document.getElementById(key)
+  if (!el) return
+  // 减去吸顶的 TopBar 高度，否则分组标题会被顶栏盖住
+  const top = el.getBoundingClientRect().top + window.scrollY - 64
+  window.scrollTo({ top, behavior: 'smooth' })
+}
+
 // —— 新增底部弹层 ——
 const sheetVisible = ref(false)
 const saving = ref(false)
@@ -170,7 +211,7 @@ watch(
   <div class="page page--with-topbar page--no-nav">
     <TopBar title="候选池管理" fallback="/my">
       <template #right>
-        <button type="button" class="topbar-add" @click="openSheet">＋ 加菜</button>
+        <button type="button" class="topbar-add" @click="openSheet">＋ 添加</button>
       </template>
     </TopBar>
 
@@ -191,66 +232,93 @@ watch(
 
     <div v-if="!dishes.length" class="card empty">
       <div class="empty__icon">🍽️</div>
-      <p v-if="filter === 'custom'">还没有自建的菜，点右上角「＋ 加菜」试试</p>
+      <p v-if="filter === 'custom'">还没有自建的菜，点右上角「＋ 添加」试试</p>
       <p v-else>这里还没有菜品</p>
     </div>
 
-    <ul v-else class="dish-list">
-      <li v-for="dish in dishes" :key="dish.id" class="dish card">
-        <div class="dish__head">
-          <div class="dish__title">
-            <h3 class="dish__name">{{ dish.name }}</h3>
-            <span class="tag" :class="{ 'tag--primary': dish.isPreset }">
-              {{ dish.isPreset ? '预设' : '自建' }}
-            </span>
-          </div>
-          <button
-            type="button"
-            class="switch"
-            role="switch"
-            :aria-checked="dish.isEnabled"
-            :aria-label="`${dish.isEnabled ? '停用' : '启用'}${dish.name}`"
-            :class="{ 'switch--on': dish.isEnabled }"
-            @click="toggleEnabled(dish)"
-          >
-            <span class="switch__dot"></span>
-          </button>
-        </div>
+    <!-- 分类跳转条：菜一多，靠滑是找不到的，先点分类再定位到那一段 -->
+    <div v-else class="jump">
+      <button
+        v-for="g in groupedDishes"
+        :key="g.key"
+        type="button"
+        class="jump__item"
+        @click="jumpTo(g.key)"
+      >
+        {{ g.title }}<span class="jump__num">{{ g.items.length }}</span>
+      </button>    </div>
 
-        <p class="dish__meals small muted">适合：{{ mealSummary(dish) || '未设置' }}</p>
+    <template v-if="dishes.length">
+      <section v-for="g in groupedDishes" :id="g.key" :key="g.key" class="pool-group">
+        <h2 class="pool-group__title">
+          {{ g.title }}<small>{{ g.items.length }} 道</small>
+        </h2>
+        <ul class="dish-list">
+          <li v-for="dish in g.items" :key="dish.id" class="dish card">
+            <div class="dish__head">
+              <div class="dish__title">
+                <h3 class="dish__name">{{ dish.name }}</h3>
+                <span class="tag" :class="{ 'tag--primary': dish.isPreset }">
+                  {{ dish.isPreset ? '预设' : '自建' }}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="switch"
+                role="switch"
+                :aria-checked="dish.isEnabled"
+                :aria-label="`${dish.isEnabled ? '停用' : '启用'}${dish.name}`"
+                :class="{ 'switch--on': dish.isEnabled }"
+                @click="toggleEnabled(dish)"
+              >
+                <span class="switch__dot"></span>
+              </button>
+            </div>
 
-        <div class="dish__tags">
-          <span v-for="t in tagSummary(dish)" :key="t" class="tag" :class="candyClass(t)">{{ t }}</span>
-          <span v-if="!tagSummary(dish).length" class="small muted">还没有标签</span>
-        </div>
+            <p class="dish__meals small muted">适合：{{ mealSummary(dish) || '未设置' }}</p>
 
-        <div class="dish__foot">
-          <span class="small muted">{{ dish.isEnabled ? '已启用，会出现在转盘里' : '已停用，不会出现在转盘里' }}</span>
-          <button
-            v-if="!dish.isPreset"
-            type="button"
-            class="dish__delete"
-            @click="removeDish(dish)"
-          >
-            删除
-          </button>
-          <span v-else class="small muted dish__locked">预设不可删</span>
-        </div>
-      </li>
-    </ul>
+            <div class="dish__tags">
+              <span v-for="t in tagSummary(dish)" :key="t" class="tag" :class="candyClass(t)">{{ t }}</span>
+              <span v-if="!tagSummary(dish).length" class="small muted">还没有标签</span>
+            </div>
 
-    <button type="button" class="fab" @click="openSheet">＋ 加菜</button>
+            <div class="dish__foot">
+              <span class="small muted">{{ dish.isEnabled ? '已启用，会出现在转盘里' : '已停用，不会出现在转盘里' }}</span>
+              <button
+                v-if="!dish.isPreset"
+                type="button"
+                class="dish__delete"
+                @click="removeDish(dish)"
+              >
+                删除
+              </button>
+              <span v-else class="small muted dish__locked">预设不可删</span>
+            </div>
+          </li>
+        </ul>
+      </section>
+    </template>
+
+    <div class="fab">
+      <button type="button" class="fab__btn" @click="openSheet">＋ 添加菜品</button>
+    </div>
 
     <transition name="sheet">
       <div v-if="sheetVisible" class="sheet-mask" @click.self="closeSheet">
-        <div class="sheet" role="dialog" aria-modal="true" aria-label="加一道自己的菜">
+        <div class="sheet" role="dialog" aria-modal="true" aria-label="添加菜品">
+          <div class="sheet__grab" aria-hidden="true"></div>
+
           <header class="sheet__head">
-            <h2 class="sheet__title">加一道自己的菜</h2>
+            <div class="sheet__heading">
+              <h2 class="sheet__title">添加一道菜</h2>
+              <p class="sheet__sub">填个菜名、选好时段就能加，其余可以以后再说</p>
+            </div>
             <button type="button" class="sheet__close" aria-label="关闭" @click="closeSheet">✕</button>
           </header>
 
           <form class="sheet__body" @submit.prevent="submitForm">
-            <label class="field">
+            <!-- 必填段：只有这两项卡住提交，所以单独成组，其余都划到「选填」里 -->
+            <div class="field">
               <span class="field__label">菜名 <em class="required">*</em></span>
               <input
                 ref="nameInput"
@@ -260,10 +328,10 @@ watch(
                 placeholder="比如：红烧排骨"
                 required
               />
-            </label>
+            </div>
 
             <div class="field">
-              <span class="field__label">所属时段 <em class="required">*</em></span>
+              <span class="field__label">哪个时段吃 <em class="required">*</em></span>
               <div class="chips">
                 <button
                   v-for="meal in DISH_MEAL_TIMES"
@@ -276,6 +344,10 @@ watch(
                   {{ MEAL_LABELS[meal] }}
                 </button>
               </div>
+            </div>
+
+            <div class="sheet__divider">
+              <span>选填 · 加了这些筛选才好用</span>
             </div>
 
             <div class="field">
@@ -362,6 +434,76 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* 分类跳转条：换行铺开，让 7 个分类一屏全看见。
+   早先是横向滚动，右侧的「主食」「饮料」被截在屏幕外，
+   不滑一下根本不知道还有别的分类 —— 那就没解决「要滑半天」的问题。 */
+.jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 2px 12px;
+}
+
+.jump__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  background: var(--fill);
+  border-radius: 999px;
+  padding: 5px 6px 5px 11px;
+  transition: background 0.15s;
+}
+
+.jump__item:active {
+  background: var(--primary-soft);
+}
+
+/* 数字用独立的小圆底，跟分类名拉开距离。
+   早先只是相邻的两个字，读起来像菜名的一部分（"水果4"），看不出是计数。 */
+.jump__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--primary-dark);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.pool-group {
+  margin-bottom: 18px;
+  /* 锚点跳转时给吸顶 TopBar 留位置 */
+  scroll-margin-top: 64px;
+}
+
+.pool-group:last-child {
+  /* 让位给底部常驻的「添加菜品」操作条（约 64px + 安全区）。 */
+  padding-bottom: calc(72px + var(--safe-bottom));
+}
+
+.pool-group__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  padding: 0 2px 8px;
+}
+
+.pool-group__title small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .dish {
@@ -452,19 +594,32 @@ watch(
   transform: translateX(18px);
 }
 
+/* 底部常驻操作条，不再是悬浮圆钮。
+   圆钮压在列表上，最后几张卡片的底部（「预设不可删」那行）永远看不到 ——
+   这跟「要滑半天看不完」是同一类问题。做成占满宽度的底栏，
+   列表 padding-bottom 留够高度，内容就再也不会被盖住。 */
 .fab {
   position: fixed;
-  bottom: calc(24px + var(--safe-bottom));
-  left: 50%;
-  transform: translateX(-50%);
+  bottom: 0;
+  left: 0;
+  right: 0;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 10px 16px calc(10px + var(--safe-bottom));
+  background: linear-gradient(to top, rgba(255, 249, 245, 0.98) 62%, rgba(255, 249, 245, 0));
+  z-index: 30;
+  display: flex;
+}
+
+.fab__btn {
+  flex: 1;
   background: var(--btn-candy);
   color: var(--candy-berry-ink);
   font-weight: 800;
-  font-size: 14px;
-  padding: 12px 24px;
+  font-size: 15px;
+  padding: 13px 24px;
   border-radius: 999px;
-  box-shadow: 0 8px 22px rgba(201, 62, 96, 0.3);
-  z-index: 30;
+  box-shadow: 0 6px 18px rgba(201, 62, 96, 0.26);
 }
 
 .sheet-mask {
@@ -482,7 +637,7 @@ watch(
   max-width: 520px;
   max-height: 88vh;
   background: var(--card);
-  border-radius: 22px 22px 0 0;
+  border-radius: 24px 24px 0 0;
   display: flex;
   flex-direction: column;
   padding-bottom: var(--safe-bottom);
@@ -490,16 +645,58 @@ watch(
   box-shadow: 0 -8px 30px rgba(201, 62, 96, 0.14);
 }
 
+/* 顶部小把手：底部弹层的通用语汇，一眼就知道「这是可以往下拖走的」。
+   纯装饰，不承担拖拽逻辑（拖拽留给后续，现在主要靠 ✕ 和点遮罩关闭）。 */
+.sheet__grab {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: #e8dade;
+  margin: 10px auto 2px;
+  flex-shrink: 0;
+}
+
 .sheet__head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  padding: 16px 18px 8px;
+  gap: 12px;
+  padding: 10px 18px 12px;
+}
+
+.sheet__heading {
+  min-width: 0;
 }
 
 .sheet__title {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 800;
+}
+
+.sheet__sub {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  margin-top: 3px;
+}
+
+/* 必填 / 选填之间的分隔条。表单有 6 组 chip，没有分隔就是一片糊，
+   看不出「到底还差什么才能提交」。 */
+.sheet__divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.sheet__divider::before,
+.sheet__divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
 }
 
 .sheet__close {
