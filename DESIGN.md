@@ -340,7 +340,7 @@ interface SuggestedRecipe {
 - **列表按食材分类分组**：一道菜归到它命中的第一个食材标签组，保证每道菜只出现一次；
   没有食材标签的落到「其他」。顺序与食材筛选抽屉一致。
   分组标题带数量，顶部另有一条可点的分类跳转条（点一下滚到那一段）。
-  —— 平铺 224 道菜要滑十几屏才能看完，找某类菜基本靠运气，这条是硬要求。
+  —— 平铺 323 道菜要滑十几屏才能看完，找某类菜基本靠运气，这条是硬要求。
 - 每行显示菜名、预设或自建标记、所有标签摘要、启用开关。
 - 预设：可禁用，**不可删除**。自建：可禁用、可删除。
 - 新增用底部弹层表单：菜名（必填）+ 所属时段（必填）+ 口味 / 食材 / 分类标签 chips（均可多选）。
@@ -392,7 +392,7 @@ interface SuggestedRecipe {
 | ---------------- | ----------------------------------- | ---------------------------------------------------------------------- |
 | `useDishStore`   | `dishes`, `loaded`, `enabledDishes` | `load(force?)`, `filter(params)`, `save`, `create`, `toggle`, `remove` |
 | `useLogStore`    | `todayLogs`, `allLogs`, `today`     | `loadToday`, `loadAll`, `add`, `update`, `remove`                      |
-| `useRecipeStore` | `recipes`, `loaded`                 | `load(force?)`, `save`, `create`, `remove`, `findByName`               |
+| `useDishStore.favorites` | `dishes.filter(d => d.isFavorite)` | 收藏状态的唯一来源，菜谱页与我的页共用               |
 | `useUiStore`     | `toast`                             | `showToast(message, duration?)`                                        |
 
 `filter()` 是转盘筛选的唯一实现，必须在 store 层，不在页面里重复写。
@@ -479,7 +479,7 @@ interface SuggestedRecipe {
 
 - [ ] `npm run build` 通过，`vue-tsc` 零错误
 - [ ] `npm run check:palette` 全绿（20 对颜色 ≥ WCAG AA）
-- [ ] `npm run check:data` 全绿（224 道预设菜 / 307 条做法 / 80 种食材，标签与食材名合法）
+- [ ] `npm run check:data` 全绿（323 道菜 / 80 种食材，标签与食材名合法）
 - [ ] `npm run check:dist` 全绿（图标齐全、SW 预缓存主资源、`base: './'` 未被改回 `/`）
 - [ ] `npm run check:version` 全绿（版本号合法、未低于最新 tag、无硬编码、已注入产物）
 - [ ] `npm run check:pr` 全绿（模板类型项与分支前缀一一对应、无空板块）

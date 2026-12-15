@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useRecipeStore, useUiStore } from '@/stores'
+import { useDishStore, useUiStore } from '@/stores'
 import { DISH_MEAL_TIMES, FLAVOR_TAGS, MEAL_LABELS, type MealTime } from '@/types'
 import TopBar from '@/components/TopBar.vue'
 
 const route = useRoute()
 const router = useRouter()
-const recipeStore = useRecipeStore()
+const dishStore = useDishStore()
 const ui = useUiStore()
 
 const editingId = computed(() => (route.params.id ? String(route.params.id) : ''))
@@ -15,7 +15,7 @@ const isEdit = computed(() => Boolean(editingId.value))
 const prefillName = computed(() => String(route.query.name ?? ''))
 
 const form = reactive({
-  dishName: '',
+  name: '',
   videoUrl: '',
   steps: '',
   ingredientsText: '',
@@ -38,7 +38,7 @@ function toggleMeal(meal: MealTime): void {
 }
 
 async function save(): Promise<void> {
-  const name = form.dishName.trim()
+  const name = form.name.trim()
   if (!name) {
     ui.showToast('请填写菜名')
     return
@@ -49,31 +49,32 @@ async function save(): Promise<void> {
   }
   saving.value = true
   try {
-    await recipeStore.load()
+    await dishStore.load()
     const ingredients = form.ingredientsText
       .split(/[、,，\n]/)
       .map((s) => s.trim())
       .filter(Boolean)
     const payload = {
-      dishName: name,
+      name,
       videoUrl: form.videoUrl.trim(),
       steps: form.steps.trim(),
-      ingredients,
+      ingredientTags: ingredients,
       flavorTags: form.flavorTags.slice(),
       mealTimes: DISH_MEAL_TIMES.filter((m) => form.mealTimes.includes(m)),
+      categoryTags: [] as string[],
     }
     if (isEdit.value) {
-      const existing = recipeStore.recipes.find((r) => r.id === editingId.value)
+      const existing = dishStore.byId(editingId.value)
       if (!existing) {
-        ui.showToast('菜谱不存在，可能已被删除')
+        ui.showToast('菜品不存在，可能已被删除')
         router.replace('/recipes')
         return
       }
-      await recipeStore.save({ ...existing, ...payload })
+      await dishStore.save({ ...existing, ...payload })
       ui.showToast('已保存')
       router.replace(`/recipes/${existing.id}`)
     } else {
-      const created = await recipeStore.create(payload)
+      const created = await dishStore.create(payload)
       ui.showToast('已保存')
       router.replace(`/recipes/${created.id}`)
     }
@@ -86,18 +87,18 @@ async function save(): Promise<void> {
 
 onMounted(async () => {
   if (isEdit.value) {
-    await recipeStore.load()
-    const existing = recipeStore.recipes.find((r) => r.id === editingId.value)
+    await dishStore.load()
+    const existing = dishStore.byId(editingId.value)
     if (existing) {
-      form.dishName = existing.dishName
+      form.name = existing.name
       form.videoUrl = existing.videoUrl
       form.steps = existing.steps
-      form.ingredientsText = existing.ingredients.join('、')
+      form.ingredientsText = existing.ingredientTags.join('、')
       form.flavorTags = existing.flavorTags.slice()
       form.mealTimes = existing.mealTimes.filter((m): m is MealTime => DISH_MEAL_TIMES.includes(m))
     }
   } else if (prefillName.value) {
-    form.dishName = prefillName.value
+    form.name = prefillName.value
   }
   loaded.value = true
 })
@@ -105,7 +106,7 @@ onMounted(async () => {
 // router-view 现在按 path 做 key，/recipes/new?name=xxx 之间切换不会重挂页面，
 // 所以这里自己跟一次 query，保证从转盘「看做法」跳过来时能带上菜名。
 watch(prefillName, (name) => {
-  if (!isEdit.value && name) form.dishName = name
+  if (!isEdit.value && name) form.name = name
 })
 
 const title = computed(() => (isEdit.value ? '编辑菜谱' : '新建菜谱'))
@@ -116,7 +117,7 @@ const title = computed(() => (isEdit.value ? '编辑菜谱' : '新建菜谱'))
     <TopBar :title="title" fallback="/recipes" />
 
     <template v-if="!isEdit || loaded">
-      <div v-if="isEdit && loaded && !form.dishName" class="card empty">
+      <div v-if="isEdit && loaded && !form.name" class="card empty">
         <div class="empty__icon">🍽️</div>
         <p>没有找到这道菜谱</p>
         <router-link to="/recipes" class="btn btn--soft btn--sm" style="margin-top: 14px">回菜谱列表</router-link>
@@ -124,7 +125,7 @@ const title = computed(() => (isEdit.value ? '编辑菜谱' : '新建菜谱'))
       <form v-else class="form" @submit.prevent="save">
         <label class="field">
           <span class="field__label">菜名 <em class="required">*</em></span>
-          <input v-model="form.dishName" class="input" type="text" placeholder="比如：番茄炒蛋" required />
+          <input v-model="form.name" class="input" type="text" placeholder="比如：番茄炒蛋" required />
         </label>
 
         <label class="field">

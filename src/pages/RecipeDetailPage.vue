@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useRecipeStore, useUiStore } from '@/stores'
+import { useDishStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, MEAL_ORDER } from '@/types'
 import { candyClass, copyText, dishEmoji, normalizeUrl } from '@/utils/common'
 import TopBar from '@/components/TopBar.vue'
 
 const route = useRoute()
 const router = useRouter()
-const recipeStore = useRecipeStore()
+const dishStore = useDishStore()
 const ui = useUiStore()
 
 const recipeId = computed(() => String(route.params.id ?? ''))
-const recipe = computed(() => recipeStore.recipes.find((r) => r.id === recipeId.value))
+/** 详情页读的就是候选池里的那条菜品记录，与转盘、菜谱页是同一个 id */
+const recipe = computed(() => dishStore.byId(recipeId.value))
 
 const steps = computed(() =>
   (recipe.value?.steps ?? '')
@@ -25,6 +26,14 @@ const mealLabels = computed(() => {
   const list = recipe.value?.mealTimes ?? []
   return MEAL_ORDER.filter((m) => list.includes(m)).map((m) => MEAL_LABELS[m])
 })
+
+const isFavorite = computed(() => recipe.value?.isFavorite ?? false)
+
+async function toggleFavorite(): Promise<void> {
+  if (!recipe.value) return
+  const next = await dishStore.toggleFavorite(recipe.value.id)
+  ui.showToast(next ? '已收藏' : '已取消收藏')
+}
 
 async function openVideo(): Promise<void> {
   if (!recipe.value?.videoUrl) return
@@ -39,9 +48,13 @@ async function copyVideo(): Promise<void> {
 
 async function removeRecipe(): Promise<void> {
   if (!recipe.value) return
-  if (!window.confirm(`删除菜谱「${recipe.value.dishName}」？`)) return
+  if (recipe.value.isPreset) {
+    ui.showToast('预设菜品不可删除')
+    return
+  }
+  if (!window.confirm(`删除「${recipe.value.name}」？`)) return
   try {
-    await recipeStore.remove(recipe.value.id)
+    await dishStore.remove(recipe.value.id)
     ui.showToast('已删除')
     router.replace('/recipes')
   } catch {
@@ -50,13 +63,13 @@ async function removeRecipe(): Promise<void> {
 }
 
 onMounted(() => {
-  void recipeStore.load()
+  void dishStore.load()
 })
 </script>
 
 <template>
   <div class="page page--with-topbar page--no-nav">
-    <TopBar :title="recipe ? recipe.dishName : '菜谱详情'" fallback="/recipes">
+    <TopBar :title="recipe ? recipe.name : '菜谱详情'" fallback="/recipes">
       <template #right>
         <router-link
           v-if="recipe"
@@ -70,12 +83,20 @@ onMounted(() => {
 
     <template v-if="recipe">
       <section class="card hero">
-        <span class="hero__emoji">{{ dishEmoji(recipe.dishName) }}</span>
-        <h2 class="hero__name">{{ recipe.dishName }}</h2>
+        <span class="hero__emoji">{{ dishEmoji(recipe.name) }}</span>
+        <h2 class="hero__name">{{ recipe.name }}</h2>
         <div v-if="recipe.flavorTags.length || mealLabels.length" class="hero__tags">
           <span v-for="t in recipe.flavorTags" :key="t" class="tag" :class="candyClass(t)">{{ t }}</span>
           <span v-for="m in mealLabels" :key="m" class="tag tag--primary">{{ m }}</span>
         </div>
+        <button
+          type="button"
+          class="hero__fav"
+          :class="{ 'hero__fav--on': isFavorite }"
+          @click="toggleFavorite"
+        >
+          {{ isFavorite ? '★ 已收藏' : '☆ 收藏' }}
+        </button>
       </section>
 
       <section v-if="recipe.videoUrl" class="card block">
@@ -89,7 +110,7 @@ onMounted(() => {
 
       <section class="card block">
         <h3 class="block__title">主要食材</h3>
-        <p v-if="recipe.ingredients.length" class="block__text">{{ recipe.ingredients.join('、') }}</p>
+        <p v-if="recipe.ingredientTags.length" class="block__text">{{ recipe.ingredientTags.join('、') }}</p>
         <p v-else class="muted small">还没有填写食材</p>
       </section>
 
@@ -101,7 +122,7 @@ onMounted(() => {
         <p v-else class="muted small">还没有填写步骤</p>
       </section>
 
-      <button type="button" class="btn btn--ghost btn--block delete" @click="removeRecipe">删除这道菜谱</button>
+      <button v-if="!recipe.isPreset" type="button" class="btn btn--ghost btn--block delete" @click="removeRecipe">删除这道菜</button>
     </template>
 
     <div v-else class="card empty">
@@ -126,10 +147,26 @@ onMounted(() => {
   padding: 22px 16px;
 }
 
+.hero__fav {
+  margin-top: 14px;
+  padding: 9px 20px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.hero__fav--on {
+  border-color: var(--primary);
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+}
+
 .hero__emoji {
   font-size: 46px;
-  line-height: 1.1;
-}
+  line-height: 1.1;}
 
 .hero__name {
   font-size: 20px;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useDishStore, useRecipeStore, useUiStore } from '@/stores'
+import { useDishStore, useUiStore } from '@/stores'
 import {
   CATEGORY_TAGS,
   DISH_MEAL_TIMES,
@@ -13,11 +13,12 @@ import {
 } from '@/types'
 import TopBar from '@/components/TopBar.vue'
 import { candyClass } from '@/utils/common'
+import { INGREDIENT_GROUPS } from '@/db/knowledge'
 
 const route = useRoute()
 const router = useRouter()
 const dishStore = useDishStore()
-const recipeStore = useRecipeStore()
+
 const ui = useUiStore()
 
 const filter = ref<'all' | 'enabled' | 'custom'>('all')
@@ -51,14 +52,36 @@ const counts = computed(() => ({
  *
  * 顺序跟 INGREDIENT_TAGS 一致，用户心里的分类顺序和筛选抽屉里一样。
  */
+/**
+ * 候选池按食材大类分组。
+ *
+ * 一道菜的 ingredientTags 现在是具体食材（番茄、鸡蛋、猪肉），
+ * 分组要归到这些食材所属的 INGREDIENT_GROUPS 大类（蔬菜、蛋奶、肉禽）。
+ * 早先直接拿 ingredientTags 去匹配 INGREDIENT_TAGS 大类名，
+ * 一个都对不上，323 道菜全掉进「其他」，分组和跳转条看起来就没了。
+ *
+ * 一道菜可能跨多个大类，归到第一个命中的，保证只出现一次。
+ */
 const groupedDishes = computed(() => {
-  const list = dishes.value
+  // 具体食材 → 大类，预建一次映射，避免对每道菜反复扫 80 种食材
+  const groupOf = new Map<string, string>()
+  for (const g of INGREDIENT_GROUPS) {
+    for (const item of g.items) groupOf.set(item, g.title)
+  }
+
   const buckets = new Map<string, Dish[]>()
   for (const tag of INGREDIENT_TAGS) buckets.set(tag, [])
   const others: Dish[] = []
 
-  for (const dish of list) {
-    const tag = INGREDIENT_TAGS.find((t) => dish.ingredientTags.includes(t))
+  for (const dish of dishes.value) {
+    let tag: string | undefined
+    for (const ing of dish.ingredientTags) {
+      const g = groupOf.get(ing)
+      if (g && buckets.has(g)) {
+        tag = g
+        break
+      }
+    }
     if (tag) buckets.get(tag)!.push(dish)
     else others.push(dish)
   }
@@ -87,6 +110,8 @@ const nameInput = ref<HTMLInputElement | null>(null)
 
 const form = reactive({
   name: '',
+  steps: '',
+  videoUrl: '',
   mealTimes: [] as MealTime[],
   flavorTags: [] as string[],
   ingredientTags: [] as string[],
@@ -95,6 +120,8 @@ const form = reactive({
 
 function resetForm(): void {
   form.name = ''
+  form.steps = ''
+  form.videoUrl = ''
   form.mealTimes = []
   form.flavorTags = []
   form.ingredientTags = []
@@ -132,18 +159,6 @@ function toggleMeal(meal: MealTime): void {
  * 加菜 → 同时落一条空步骤的同名菜谱，做法留给用户之后补。
  * 已经存在同名菜谱就不覆盖，免得把用户写好的步骤冲掉。
  */
-async function ensureRecipeFor(dish: Dish): Promise<void> {
-  await recipeStore.load()
-  if (recipeStore.findByName(dish.name)) return
-  await recipeStore.create({
-    dishName: dish.name,
-    videoUrl: '',
-    steps: '',
-    ingredients: [],
-    flavorTags: dish.flavorTags.slice(),
-    mealTimes: dish.mealTimes.slice(),
-  })
-}
 
 async function submitForm(): Promise<void> {
   const name = form.name.trim()
@@ -157,16 +172,15 @@ async function submitForm(): Promise<void> {
   }
   saving.value = true
   try {
-    const dish = await dishStore.create({
+    await dishStore.create({
       name,
+      steps: form.steps.trim(),
+      videoUrl: form.videoUrl.trim(),
       mealTimes: DISH_MEAL_TIMES.filter((m) => form.mealTimes.includes(m)),
       flavorTags: form.flavorTags.slice(),
       ingredientTags: form.ingredientTags.slice(),
       categoryTags: form.categoryTags.slice(),
     })
-    // 加进候选池的同时补一条同名菜谱：只写 dishes 的话，菜谱页永远看不到这道菜，
-    // 用户会以为「加了菜却没有菜谱」。菜谱是空步骤的壳，等用户自己去补做法。
-    await ensureRecipeFor(dish)
     ui.showToast(`已添加「${name}」，马上就能转到`)
     sheetVisible.value = false
     resetForm()

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { Dish, DishFilterParams, MealLog, MealTime, Recipe } from '@/types'
+import type { Dish, DishFilterParams, MealLog, MealTime } from '@/types'
 import * as db from '@/db'
 import { dateKey, uid } from '@/utils/common'
 
@@ -9,6 +9,8 @@ export const useDishStore = defineStore('dishes', () => {
   const loaded = ref(false)
 
   const enabledDishes = computed(() => dishes.value.filter((d) => d.isEnabled))
+  /** 我的收藏：全站唯一来源，我的页计数 / 菜谱页列表都读它 */
+  const favorites = computed(() => dishes.value.filter((d) => d.isFavorite))
 
   async function load(force = false): Promise<void> {
     if (loaded.value && !force) return
@@ -36,32 +38,64 @@ export const useDishStore = defineStore('dishes', () => {
     await load(true)
   }
 
-  async function create(input: Omit<Dish, 'id' | 'isPreset' | 'isEnabled' | 'createdAt'>): Promise<Dish> {
+  async function create(input: Omit<Dish, 'id' | 'isPreset' | 'isEnabled' | 'isFavorite' | 'createdAt'>): Promise<Dish> {
     const dish: Dish = {
       ...input,
       id: uid('dish-'),
       isPreset: false,
       isEnabled: true,
+      isFavorite: false,
       createdAt: Date.now(),
     }
     await save(dish)
     return dish
   }
 
+  function byId(id: string): Dish | undefined {
+    return dishes.value.find((d) => d.id === id)
+  }
+
+  function byName(name: string): Dish | undefined {
+    return dishes.value.find((d) => d.name === name)
+  }
+
   async function toggle(id: string, enabled: boolean): Promise<void> {
-    const dish = dishes.value.find((d) => d.id === id)
+    const dish = byId(id)
     if (!dish) return
     await save({ ...dish, isEnabled: enabled })
   }
 
+  /** 收藏 / 取消收藏。候选池、菜谱、食材、我的页读的都是这个字段。 */
+  async function toggleFavorite(id: string): Promise<boolean> {
+    const dish = byId(id)
+    if (!dish) return false
+    const next = !dish.isFavorite
+    await save({ ...dish, isFavorite: next })
+    return next
+  }
+
   async function remove(id: string): Promise<void> {
-    const dish = dishes.value.find((d) => d.id === id)
+    const dish = byId(id)
     if (dish?.isPreset) throw new Error('预设菜品不可删除')
     await db.deleteDish(id)
     await load(true)
   }
 
-  return { dishes, loaded, enabledDishes, load, filter, save, create, toggle, remove }
+  return {
+    dishes,
+    loaded,
+    enabledDishes,
+    favorites,
+    load,
+    filter,
+    save,
+    create,
+    toggle,
+    toggleFavorite,
+    byId,
+    byName,
+    remove,
+  }
 })
 
 export const useLogStore = defineStore('logs', () => {
@@ -124,39 +158,6 @@ export const useLogStore = defineStore('logs', () => {
   }
 
   return { todayLogs, allLogs, today, loadToday, loadAll, add, update, remove, clearAll }
-})
-
-export const useRecipeStore = defineStore('recipes', () => {
-  const recipes = ref<Recipe[]>([])
-  const loaded = ref(false)
-
-  async function load(force = false): Promise<void> {
-    if (loaded.value && !force) return
-    recipes.value = await db.getAllRecipes()
-    loaded.value = true
-  }
-
-  async function save(recipe: Recipe): Promise<void> {
-    await db.putRecipe(recipe)
-    await load(true)
-  }
-
-  async function create(input: Omit<Recipe, 'id' | 'createdAt'>): Promise<Recipe> {
-    const recipe: Recipe = { ...input, id: uid('recipe-'), createdAt: Date.now() }
-    await save(recipe)
-    return recipe
-  }
-
-  async function remove(id: string): Promise<void> {
-    await db.deleteRecipe(id)
-    await load(true)
-  }
-
-  function findByName(name: string): Recipe | undefined {
-    return recipes.value.find((r) => r.dishName === name)
-  }
-
-  return { recipes, loaded, load, save, create, remove, findByName }
 })
 
 export const useUiStore = defineStore('ui', () => {

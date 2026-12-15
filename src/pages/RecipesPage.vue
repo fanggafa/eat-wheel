@@ -1,50 +1,64 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useRecipeStore, useUiStore } from '@/stores'
+import { useDishStore, useUiStore } from '@/stores'
 import { candyClass, copyText, dishEmoji, normalizeUrl } from '@/utils/common'
 
 const router = useRouter()
-const recipeStore = useRecipeStore()
+const dishStore = useDishStore()
 const ui = useUiStore()
 
 const keyword = ref('')
 const flavor = ref('')
 const ingredient = ref('')
 const sort = ref<'recent' | 'name'>('recent')
+const onlyFavorite = ref(false)
+
+/**
+ * 菜谱页列出的是「全部菜品」，与候选池同一份数据。
+ *
+ * 早先这里读独立的 recipes 表，内置的 224 道菜不在其中，
+ * 于是候选池有菜、菜谱页却空空如也。现在一道菜一行，做法是它的字段。
+ *
+ * 不按「有没有做法」过滤：新加的菜可能还没写做法，
+ * 但它确实是池里的菜，藏起来只会让用户以为「加了却没生效」。
+ */
+const source = computed(() =>
+  onlyFavorite.value ? dishStore.favorites : dishStore.dishes,
+)
 
 const flavorChips = computed(() => {
   const found = new Set<string>()
-  recipeStore.recipes.forEach((r) => r.flavorTags.forEach((t) => found.add(t)))
+  source.value.forEach((d) => d.flavorTags.forEach((t) => found.add(t)))
   return Array.from(found)
 })
 
 const ingredientChips = computed(() => {
   const found = new Set<string>()
-  recipeStore.recipes.forEach((r) => r.ingredients.forEach((t) => found.add(t)))
+  source.value.forEach((d) => d.ingredientTags.forEach((t) => found.add(t)))
   return Array.from(found).slice(0, 24)
 })
 
 const filtered = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
-  let list = recipeStore.recipes.filter((r) => {
+  let list = source.value.filter((d) => {
     if (kw) {
-      const hitName = r.dishName.toLowerCase().includes(kw)
-      const hitIng = r.ingredients.some((i) => i.toLowerCase().includes(kw))
+      const hitName = d.name.toLowerCase().includes(kw)
+      const hitIng = d.ingredientTags.some((i) => i.toLowerCase().includes(kw))
       if (!hitName && !hitIng) return false
     }
-    if (flavor.value && !r.flavorTags.includes(flavor.value)) return false
-    if (ingredient.value && !r.ingredients.includes(ingredient.value)) return false
+    if (flavor.value && !d.flavorTags.includes(flavor.value)) return false
+    if (ingredient.value && !d.ingredientTags.includes(ingredient.value)) return false
     return true
   })
   list = [...list]
   if (sort.value === 'recent') list.sort((a, b) => b.createdAt - a.createdAt)
-  else list.sort((a, b) => a.dishName.localeCompare(b.dishName, 'zh'))
+  else list.sort((a, b) => a.name.localeCompare(b.name, 'zh'))
   return list
 })
 
 const hasFilter = computed(() => Boolean(keyword.value.trim() || flavor.value || ingredient.value))
-const hasAnyRecipe = computed(() => recipeStore.recipes.length > 0)
+const hasAnyRecipe = computed(() => dishStore.dishes.length > 0)
 
 async function openVideo(url: string): Promise<void> {
   window.open(normalizeUrl(url), '_blank', 'noopener,noreferrer')
@@ -62,7 +76,7 @@ function clearFilters(): void {
 }
 
 onMounted(() => {
-  void recipeStore.load()
+  void dishStore.load()
 })
 </script>
 
@@ -129,10 +143,18 @@ onMounted(() => {
           <button
             type="button"
             class="chip"
+            :class="{ 'chip--active': onlyFavorite }"
+            @click="onlyFavorite = !onlyFavorite"
+          >
+            ★ 只看收藏
+          </button>
+          <button
+            type="button"
+            class="chip"
             :class="{ 'chip--active': sort === 'recent' }"
             @click="sort = 'recent'"
           >
-            最近收藏
+            最近添加
           </button>
           <button
             type="button"
@@ -167,9 +189,9 @@ onMounted(() => {
     <ul v-else class="list">
       <li v-for="recipe in filtered" :key="recipe.id" class="recipe card" @click="router.push(`/recipes/${recipe.id}`)">
         <div class="recipe__head">
-          <span class="recipe__emoji">{{ dishEmoji(recipe.dishName) }}</span>
+          <span class="recipe__emoji">{{ dishEmoji(recipe.name) }}</span>
           <div class="recipe__main">
-            <h2 class="recipe__name">{{ recipe.dishName }}</h2>
+            <h2 class="recipe__name">{{ recipe.name }}</h2>
             <div class="recipe__tags">
               <span v-for="t in recipe.flavorTags" :key="t" class="tag" :class="candyClass(t)">{{ t }}</span>
               <span v-for="m in recipe.mealTimes" :key="m" class="tag tag--primary">
@@ -178,8 +200,8 @@ onMounted(() => {
             </div>
           </div>
         </div>
-        <p v-if="recipe.ingredients.length" class="recipe__ings">
-          {{ recipe.ingredients.join('、') }}
+        <p v-if="recipe.ingredientTags.length" class="recipe__ings">
+          {{ recipe.ingredientTags.join('、') }}
         </p>
         <div v-if="recipe.videoUrl" class="recipe__video" @click.stop>
           <button type="button" class="btn btn--soft btn--sm" @click="openVideo(recipe.videoUrl)">

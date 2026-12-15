@@ -81,77 +81,87 @@ history 模式刷新子路由必然 404。hash 模式配合 `base: './'`，部�
 
 ## 四、数据层
 
-### 4.1 DB schema（`what-to-eat-db`，version 1）
+### 4.1 DB schema（`what-to-eat-db`，version 2）
 
 | 表 | keyPath | 索引 | 用途 |
 |---|---|---|---|
-| `dishes` | `id` | — | 菜品（预设 + 自建），转盘候选来源 |
-| `recipes` | `id` | `by-createdAt` | 用户菜谱 |
+| `dishes` | `id` | — | 全部菜品（预设 + 自建），做法、收藏都是它自己的字段 |
 | `mealLogs` | `id` | `by-dateKey`、`by-loggedAt` | 饮食记录 |
-| `ingredientRecipes` | `ingredientKey` | — | **预留未用**（食材做法是内置知识库，不需要入库） |
 
-**`dishes` 与 `recipes` 必须成对写入。** 两表以 `dishName` 同名关联，凡是往一边写，
-都要顺手把另一边补齐，否则会出现「候选池有这道菜、菜谱页却是空的」这种断层：
+**一道菜只有一行。** v1 时期 `dishes` 与 `recipes` 是两张表，靠 `dishName` 同名隐式关联，
+同一道菜存在两份记录、两个 id：
 
-| 入口 | 写 `dishes` | 写 `recipes` |
-|---|---|---|
-| 候选池「＋ 添加」 | ✅ | ✅ 落一条空步骤的同名壳，等用户补做法 |
-| 食材页点「☆ 收藏」 | ✅ 补进候选池 | ✅ 存做法 |
-| 菜谱页新建 | — | ✅ |
+- 改菜名 → 关联立刻断开，候选池的菜在菜谱页搜不到
+- 口味、餐段各写一遍 → 实测 9 处口味、3 处餐段对不上
+- 内置 224 道菜只写了 `dishes`，`recipes` 里没有 → 「候选池的菜没有菜谱」
+- 食材页推荐来自第三份数据（`knowledge.ts` 的 `RAW`，307 条）→ 推荐的做法不在池里
 
-两处都先查重再写（`findByName` / `dishes.some(d => d.name === ...)`），
-重复操作不会产生同名两条，也不会覆盖用户已经写好的步骤。
+这些都不是显示 bug，是数据模型把一件事拆成了三份。v2 合并成一张表：
+
+```
+Dish { id, name, steps, videoUrl, mealTimes, flavorTags,
+       ingredientTags, categoryTags, isPreset, isEnabled, isFavorite, createdAt }
+```
+
+于是「关联」这个概念不存在了 —— 转盘转出的 `dish.id` 直接就是详情页的路由参数，
+收藏就是这一行的 `isFavorite`，候选池 / 菜谱 / 食材 / 我的 / 设置读到的是同一行。
+
+v1 → v2 升级时 `recipes` 表被 `deleteObjectStore` 丢弃，旧的同名字段直接消失，
+不做迁移 —— 那份数据本来就是 `dishes` 的副本，且大多是空步骤的壳。
 
 `src/db/index.ts` 用 `idb` 的 `openDB` 封装，导出的函数都是裸 CRUD：
-`getAllDishes` / `putDish` / `deleteDish`、`getAllRecipes` / `putRecipe` / `deleteRecipe`、
-`getAllLogs` / `getLogsByDate` / `putLog` / `deleteLog`。
+`getAllDishes` / `putDish` / `deleteDish`、`getAllLogs` / `getLogsByDate` / `putLog` / `deleteLog` / `clearLogs`。
 
-### 4.2 预设菜品种子：带版本号的幂等刷新
+### 4.2 唯一数据源：`catalog.ts`
 
-`SEED_VERSION`（当前 **3**）+ localStorage key `what-to-eat-seed-version`。
+323 道菜全部在 `src/db/catalog.ts` 里，一行一道：
 
 ```ts
-async function seedPresets(): Promise<void> {
-  const stored = Number(localStorage.getItem(SEED_KEY) || '0')
-  const expected = buildPresetDishes()
-  const existing = (await db.getAll('dishes')).filter((d) => d.isPreset)
-  const enabledMap = new Map(existing.map((d) => [d.id, d.isEnabled]))
-
-  if (!existing.length) { /* 首次：全量灌入，记版本号 */ }
-  if (stored < SEED_VERSION) {
-    // 覆盖预设字段，但保留用户的 isEnabled
-    // 旧预设中已消失的条目删除；自建菜品不在 presets 内，不受影响
-  }
-}
+const ROWS: Row[] = [
+  // 名, 餐段, 口味, 食材, 分类, 做法
+  ['番茄炒蛋', 'b/l/d', '鲜/酸甜', '番茄/鸡蛋', '家常菜/快手菜', '鸡蛋炒散盛出，番茄炒出汁后回锅翻炒'],
+]
 ```
+
+`seed.ts` 不再维护自己的菜名清单，只负责把 catalog 转成 `Dish` 并分配稳定 id
+（`preset-001`…）。`knowledge.ts` 只剩 80 种食材的分组。
+
+`check:data` 会断言这件事：`seed.ts` 里若再次出现 `SEED_TUPLES` 就报错，
+防止数据重新分叉成两份。
+
+### 4.3 预设菜品种子：带版本号的幂等刷新
+
+`SEED_VERSION`（当前 **4**）+ localStorage key `what-to-eat-seed-version`。
 
 三条必须保住的语义：
 
-1. **用户的启停状态不能被刷掉** —— 所以先建 `enabledMap`，写入时用它的值覆盖种子里的默认值。
-2. **自建菜品绝不能被删** —— 删除只在 `existing`（`isPreset === true`）范围内进行。
-3. **没升版本号就不做任何写入** —— 否则每次启动都全表重写，白白消耗 IO。
+1. **用户的启停与收藏不能被刷掉** —— 写入时用旧记录的 `isEnabled` / `isFavorite` 覆盖种子默认值。
+2. **自建菜品绝不能被删** —— 删除只在 `isPreset === true` 范围内进行。
+3. **用户改过的做法不被空值覆盖** —— `steps: dish.steps || old?.steps || ''`。
 
-### 4.3 数据规模（写文档 / 改数据时必须同步）
+### 4.4 数据规模（写文档 / 改数据时必须同步）
 
 | 数据 | 数量 | 来源 |
 |---|---|---|
-| 预设菜品 | **67** | `src/db/seed.ts` 的 `SEED_TUPLES` |
+| 菜品 | **323**（含全部预设菜） | `src/db/catalog.ts` 的 `ROWS` |
 | 食材 | **80**（8 组） | `src/db/knowledge.ts` 的 `INGREDIENT_GROUPS` |
-| 本地做法 | **101** | `src/db/knowledge.ts` 的 `RAW` |
 
-`SEED_TUPLES` 用紧凑元组存：`[菜名, 餐段码(b/l/d), 口味, 食材, 分类]`，多值用 `/` 分隔，
-启动时由 `buildPresetDishes()` 展开成 `Dish` 对象。这样 67 条数据只占 ~90 行源码。
+`ROWS` 用紧凑元组存：`[菜名, 餐段码(b/l/d), 口味, 食材, 分类, 做法]`，多值用 `/` 分隔，
+启动时由 `buildPresetDishes()` 展开成 `Dish`。每道菜自带做法，所以不存在
+「菜品数」和「做法数」两个数字 —— 它们天然相等。
 
-## 五、状态层：4 个 Pinia store
+## 五、状态层：3 个 Pinia store
 
 `src/stores/index.ts` 全部用 setup 语法（`defineStore('x', () => {...})`）。
 
 | store | 持有 | 关键方法 |
 |---|---|---|
-| `useDishStore` | `dishes`、`loaded` | `load(force)`、`filter(params)`、`create`、`toggle`、`remove` |
+| `useDishStore` | `dishes`、`loaded`、`enabledDishes`、`favorites` | `load(force)`、`filter(params)`、`create`、`save`、`toggle`、`toggleFavorite`、`byId`、`byName`、`remove` |
 | `useLogStore` | `todayLogs`、`allLogs`、`today` | `loadToday`、`loadAll`、`add`、`update`、`remove` |
-| `useRecipeStore` | `recipes`、`loaded` | `load(force)`、`create`、`save`、`remove`、`findByName` |
 | `useUiStore` | `toast` | `showToast(msg, duration)` |
+
+`favorites` 是 `dishes.filter(d => d.isFavorite)`，收藏状态只有这一处 ——
+候选池、菜谱、食材、我的页计数、设置页统计读的都是它，不会各算一套。
 
 ### 5.1 `filter()` 是唯一的筛选实现
 

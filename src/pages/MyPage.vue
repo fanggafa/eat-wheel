@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { useDishStore, useLogStore, useRecipeStore } from '@/stores'
+import { useDishStore, useLogStore } from '@/stores'
 
 const dishStore = useDishStore()
 const logStore = useLogStore()
-const recipeStore = useRecipeStore()
 
 // 构建期常量，见 vite.config.ts 的 define 与 src/env.d.ts 的声明。
 const version = __APP_VERSION__
@@ -19,11 +18,7 @@ const greeting = computed(() => {
 })
 
 onMounted(async () => {
-  await Promise.all([
-    dishStore.load(),
-    recipeStore.load(),
-    logStore.loadAll(),
-  ])
+  await Promise.all([dishStore.load(), logStore.loadAll()])
 })
 </script>
 
@@ -40,7 +35,7 @@ onMounted(async () => {
         <span class="stat__label">饮食记录</span>
       </div>
       <div class="stat card">
-        <span class="stat__num">{{ recipeStore.recipes.length }}</span>
+        <span class="stat__num">{{ dishStore.favorites.length }}</span>
         <span class="stat__label">收藏菜谱</span>
       </div>
       <div class="stat card">

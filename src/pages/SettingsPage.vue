@@ -2,11 +2,10 @@
 import { computed } from 'vue'
 import TopBar from '@/components/TopBar.vue'
 import { useInstall } from '@/composables/useInstall'
-import { useDishStore, useLogStore, useRecipeStore, useUiStore } from '@/stores'
+import { useDishStore, useLogStore, useUiStore } from '@/stores'
 
 const dishStore = useDishStore()
 const logStore = useLogStore()
-const recipeStore = useRecipeStore()
 const ui = useUiStore()
 const { canInstall, installed, standalone, isIOS, install } = useInstall()
 
@@ -37,7 +36,8 @@ async function handleInstall(): Promise<void> {
 }
 
 const storageHint = computed(
-  () => `${dishStore.dishes.length} 道菜 · ${recipeStore.recipes.length} 份菜谱 · ${logStore.allLogs.length} 条记录`,
+  () =>
+    `${dishStore.dishes.length} 道菜（其中 ${dishStore.favorites.length} 道已收藏） · ${logStore.allLogs.length} 条记录`,
 )
 
 async function clearAll(): Promise<void> {
@@ -56,7 +56,6 @@ function exportData(): void {
     exportedAt: new Date().toISOString(),
     version,
     dishes: dishStore.dishes,
-    recipes: recipeStore.recipes,
     logs: logStore.allLogs,
   }
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })

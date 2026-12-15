@@ -3,14 +3,14 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import WheelCanvas from '@/components/WheelCanvas.vue'
 import FilterDrawer from '@/components/FilterDrawer.vue'
-import { useDishStore, useLogStore, useRecipeStore, useUiStore } from '@/stores'
+import { useDishStore, useLogStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, type Dish, type MealTime, type WheelFilters } from '@/types'
 import { candyClass, currentMealTime, dishEmoji, pickRandom, shuffle } from '@/utils/common'
 
 const router = useRouter()
 const dishStore = useDishStore()
 const logStore = useLogStore()
-const recipeStore = useRecipeStore()
+
 const ui = useUiStore()
 
 // 构建期常量，与「我的」页用的是同一个值（vite.config.ts 的 define 注入）。
@@ -133,18 +133,17 @@ async function eatThis(): Promise<void> {
   ui.showToast(`已记录到${MEAL_LABELS[chosenMeal.value]}`)
 }
 
-async function viewRecipe(): Promise<void> {
+/**
+ * 看做法：直接跳这道菜的详情页。
+ *
+ * 转盘转出来的就是候选池里的某条记录，它的 id 本来就是详情页的路由参数，
+ * 不需要再按菜名去菜谱表里猜。早先内置菜在菜谱表里根本不存在，
+ * 所以每次都掉进「新建菜谱」，看起来就是没关联。
+ */
+function viewRecipe(): void {
   const dish = resultDish.value
   if (!dish) return
-  await recipeStore.load()
-  const recipes = recipeStore.recipes
-  const exact = recipes.find((r) => r.dishName === dish.name)
-  const fuzzy = exact ?? recipes.find((r) => r.dishName.includes(dish.name) || dish.name.includes(r.dishName))
-  if (fuzzy) {
-    router.push(`/recipes/${fuzzy.id}`)
-  } else {
-    router.push({ path: '/recipes/new', query: { name: dish.name } })
-  }
+  router.push(`/recipes/${dish.id}`)
 }
 
 onMounted(async () => {

@@ -1,25 +1,27 @@
 export type MealTime = 'breakfast' | 'lunch' | 'dinner' | 'snack'
 
+/**
+ * 一道菜。候选池、转盘、菜谱、食材推荐、收藏全都读它，一个 id 走遍全场。
+ *
+ * 早先做法单独存在 recipes 表里，两表靠「菜名相同」隐式关联：改个菜名关联就断，
+ * 于是候选池有的菜在菜谱页搜不到、食材页推荐的做法收藏了才出现。
+ * 现在做法就是菜品自己的字段，不存在「关联」这回事。
+ */
 export interface Dish {
   id: string
   name: string
+  /** 一句话做法；内置菜与自建菜都放这里 */
+  steps: string
+  /** 视频链接，可为空 */
+  videoUrl: string
   mealTimes: MealTime[]
   flavorTags: string[]
   ingredientTags: string[]
   categoryTags: string[]
   isPreset: boolean
   isEnabled: boolean
-  createdAt: number
-}
-
-export interface Recipe {
-  id: string
-  dishName: string
-  videoUrl: string
-  steps: string
-  ingredients: string[]
-  flavorTags: string[]
-  mealTimes: MealTime[]
+  /** 收藏 = 这道菜进了「我的收藏」。全站唯一来源，不再另算。 */
+  isFavorite: boolean
   createdAt: number
 }
 
@@ -31,16 +33,6 @@ export interface MealLog {
   source: 'wheel' | 'manual'
   loggedAt: number
   dateKey: string
-}
-
-export interface SuggestedRecipe {
-  name: string
-  stepsBrief: string
-  flavor: string
-  mealTime: string
-  ingredients?: string[]
-  cuisine?: string
-  dishType?: string
 }
 
 export interface WheelFilters {

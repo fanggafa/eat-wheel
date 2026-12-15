@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { CUISINES, DISH_TYPES, INGREDIENT_GROUPS } from '@/db/knowledge'
-import { useDishStore, useRecipeStore, useUiStore } from '@/stores'
-import type { MealTime, SuggestedRecipe } from '@/types'
-import { candyClass, dishEmoji, parseMealTimes } from '@/utils/common'
-import { recommendByIngredients } from '@/utils/ai'
+import { INGREDIENT_GROUPS } from '@/db/knowledge'
+import {
+  type CatalogEntry,
+  categoryList,
+  flavorList,
+  ingredientList,
+  mealsOf,
+} from '@/db/catalog'
+import { useDishStore, useUiStore } from '@/stores'
+import { candyClass, dishEmoji } from '@/utils/common'
+import { CUISINES, DISH_TYPES, classifyRecipe, recommendByIngredients } from '@/utils/ai'
 
 const router = useRouter()
 const dishStore = useDishStore()
-const recipeStore = useRecipeStore()
 const ui = useUiStore()
 
 const search = ref('')
@@ -52,11 +57,12 @@ function pickedCount(items: string[]): number {
   return items.filter((item) => selected.value.includes(item)).length
 }
 
-const recommendations = computed<SuggestedRecipe[]>(() => {
+const recommendations = computed<CatalogEntry[]>(() => {
   if (!selected.value.length) return []
   return recommendByIngredients(selected.value).filter((item) => {
-    if (cuisine.value !== '不限' && item.cuisine !== cuisine.value) return false
-    if (dishType.value !== '不限' && item.dishType !== dishType.value) return false
+    const { cuisine: c, dishType: d } = classifyRecipe(item.name)
+    if (cuisine.value !== '不限' && c !== cuisine.value) return false
+    if (dishType.value !== '不限' && d !== dishType.value) return false
     return true
   })
 })
@@ -79,35 +85,39 @@ function applyScenario(items: string[]): void {
   selected.value = [...items]
 }
 
-async function collect(recipe: SuggestedRecipe): Promise<void> {
+/**
+ * 收藏这道推荐菜。
+ *
+ * 推荐菜来自 catalog，跟候选池里的是同一份数据 —— 所以「收藏」不是复制一条新记录，
+ * 而是找到池里那条把 isFavorite 打开。这样候选池、菜谱页、我的页读到的是同一个状态，
+ * 不会出现「食材页显示已收藏、菜谱页却是空的」。
+ *
+ * 万一池里还没有这道菜（新版 catalog 加了条但目前库里没灌到），就建一条，
+ * 保证「推荐 → 收藏 → 转盘」这条链路不断。
+ */
+async function collect(entry: CatalogEntry): Promise<void> {
   if (savingName.value) return
-  savingName.value = recipe.name
+  savingName.value = entry.name
   try {
-    await recipeStore.load()
-    const existing = recipeStore.findByName(recipe.name)
-    if (existing) {
-      ui.showToast('这道菜谱已经在收藏里了')
-      router.push(`/recipes/${existing.id}`)
+    await dishStore.load()
+    let dish = dishStore.byName(entry.name)
+    if (!dish) {
+      dish = await dishStore.create({
+        name: entry.name,
+        steps: entry.steps,
+        videoUrl: '',
+        mealTimes: mealsOf(entry),
+        flavorTags: flavorList(entry),
+        ingredientTags: ingredientList(entry),
+        categoryTags: categoryList(entry),
+      })
+    }
+    if (dish.isFavorite) {
+      ui.showToast('已经收藏过了')
       return
     }
-    const tags = [recipe.cuisine, recipe.dishType, recipe.flavor]
-      .filter((t): t is string => Boolean(t))
-      .flatMap((t) => t.split('/'))
-      .map((t) => t.trim())
-      .filter(Boolean)
-    const mealTimes = parseMealTimes(recipe.mealTime)
-    await recipeStore.create({
-      dishName: recipe.name,
-      videoUrl: '',
-      steps: recipe.stepsBrief,
-      ingredients: recipe.ingredients ?? [],
-      flavorTags: Array.from(new Set(tags)),
-      mealTimes,
-    })
-    // 收藏进菜谱的同时补进候选池：只收藏不进池的话，这道菜永远转不到，
-    // 「推荐 → 收藏 → 转盘」这条链路就断在最后一步。
-    await ensureInPool(recipe, mealTimes)
-    ui.showToast(`已收藏「${recipe.name}」，也放进候选池了`)
+    await dishStore.toggleFavorite(dish.id)
+    ui.showToast(`已收藏「${entry.name}」，候选池里也能转到了`)
   } catch {
     ui.showToast('收藏失败，请重试')
   } finally {
@@ -115,25 +125,30 @@ async function collect(recipe: SuggestedRecipe): Promise<void> {
   }
 }
 
-/** 把推荐菜补进候选池；已在池里就跳过，不重复添加。 */
-async function ensureInPool(recipe: SuggestedRecipe, mealTimes: MealTime[]): Promise<void> {
-  await dishStore.load()
-  if (dishStore.dishes.some((d) => d.name === recipe.name)) return
-  await dishStore.create({
-    name: recipe.name,
-    mealTimes,
-    flavorTags: recipe.flavor.split('/').map((f) => f.trim()).filter(Boolean),
-    ingredientTags: [],
-    categoryTags: [],
-  })
+/** 看做法：跳这道菜自己的详情页，和候选池、转盘点进去是同一个 */
+function openRecipe(entry: CatalogEntry): void {
+  const dish = dishStore.byName(entry.name)
+  if (dish) router.push(`/recipes/${dish.id}`)
+  else router.push('/pool')
 }
 
+/** 餐段码 'b/l' → '早餐 / 午餐' */
+const MEAL_TEXT: Record<string, string> = { b: '早餐', l: '午餐', d: '晚餐' }
+function mealText(meals: string): string {
+  return meals
+    .split('/')
+    .map((c) => MEAL_TEXT[c])
+    .filter(Boolean)
+    .join(' / ')
+}
+
+/** 这道菜是否已收藏（读的就是候选池那条记录的 isFavorite） */
 function isSaved(name: string): boolean {
-  return recipeStore.recipes.some((r) => r.dishName === name)
+  return dishStore.byName(name)?.isFavorite ?? false
 }
 
 onMounted(() => {
-  void recipeStore.load()
+  void dishStore.load()
 })
 </script>
 
@@ -314,10 +329,10 @@ onMounted(() => {
                 <span v-if="index === 0" class="badge">最佳匹配</span>
               </div>
               <div class="recipe__tags">
-                <span v-if="recipe.cuisine" class="tag">{{ recipe.cuisine }}</span>
-                <span v-if="recipe.dishType" class="tag">{{ recipe.dishType }}</span>
-                <span v-for="f in recipe.flavor.split('/')" :key="f" class="tag" :class="candyClass(f)">{{ f }}</span>
-                <span class="tag">{{ recipe.mealTime }}</span>
+                <span class="tag">{{ classifyRecipe(recipe.name).cuisine }}</span>
+                <span class="tag">{{ classifyRecipe(recipe.name).dishType }}</span>
+                <span v-for="f in recipe.flavors.split('/')" :key="f" class="tag" :class="candyClass(f)">{{ f }}</span>
+                <span class="tag">{{ mealText(recipe.meals) }}</span>
               </div>
             </div>
             <button
@@ -331,9 +346,9 @@ onMounted(() => {
               {{ isSaved(recipe.name) ? '★' : '☆' }}
             </button>
           </div>
-          <p class="recipe__steps">{{ recipe.stepsBrief }}</p>
-          <p v-if="recipe.ingredients?.length" class="recipe__ings">
-            <span class="small">主要食材：</span>{{ recipe.ingredients.join('、') }}
+          <p class="recipe__steps">{{ recipe.steps }}</p>
+          <p v-if="recipe.ingredients" class="recipe__ings">
+            <span class="small">主要食材：</span>{{ recipe.ingredients.split('/').join('、') }}
           </p>
         </article>
       </section>
