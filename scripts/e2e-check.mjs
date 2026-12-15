@@ -123,12 +123,22 @@ await page.goto(BASE + '/#/ingredients', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
 const ingredientsText = await page.locator('body').innerText()
 check('食材页有 5 大食材分组', ['肉禽水产', '蔬菜菌菇', '蛋奶豆', '主食', '水果'].every((g) => ingredientsText.includes(g)))
-const firstChip = page.locator('.ingredient-chip').first()
-if (await firstChip.count()) {
-  await firstChip.click()
+// 选择器必须写对。早先这里写的是 .ingredient-chip（页面上根本没有这个类），
+// count() 为 0 → 整个 if 块被跳过 → 检查项悄悄消失，当时号称 17 项其实缺了这一项。
+// 所以先断言「找得到 chip」，再断言点击后的效果，任何一步找不到都算失败。
+const groupChips = page.locator('.group .chip')
+const chipCount = await groupChips.count()
+check('食材页有可勾选的食材 chip', chipCount > 0, `chips=${chipCount}`)
+if (chipCount > 0) {
+  await groupChips.nth(0).click()
+  await groupChips.nth(1).click()
   await page.waitForTimeout(500)
-  const hasRec = await page.locator('.result-card, .rec-card').count()
+  check('选中食材后有高亮态', (await page.locator('.chip--active').count()) >= 2)
+  const hasRec = await page.locator('.recipe').count()
   check('选中食材后出现推荐', hasRec > 0, `cards=${hasRec}`)
+  // 推荐结果必须真的引用了选中的食材，否则「有结果」是假阳性
+  const recText = await page.locator('.results').innerText().catch(() => '')
+  check('推荐结果按食材命中', /主要食材/.test(recText), recText.slice(0, 120))
   await shot('06-ingredients')
 }
 

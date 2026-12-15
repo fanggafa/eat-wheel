@@ -144,7 +144,13 @@ onMounted(() => {
       </div>
     </section>
 
-    <section v-if="!selected.length" class="groups">
+    <!--
+      食材网格必须一直显示。
+      早先用 v-if="!selected.length" 包起来，结果选中第一种食材后整块网格当场消失，
+      手指下面的按钮跑了、也没法再点第二种 —— 而「挑出冰箱里有的」本来就是多选。
+      现在网格留在原位不动（不产生 reflow 跳动），推荐结果排在它下面。
+    -->
+    <section class="groups">
       <div v-for="group in groups" :key="group.title" class="group">
         <h2 class="group__title">{{ group.title }}</h2>
         <div class="chips">
@@ -154,6 +160,7 @@ onMounted(() => {
             type="button"
             class="chip"
             :class="{ 'chip--active': selected.includes(item) }"
+            :aria-pressed="selected.includes(item)"
             @click="toggleIngredient(item)"
           >
             {{ item }}

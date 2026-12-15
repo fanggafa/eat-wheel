@@ -315,7 +315,9 @@ eat-wheel/
 ├── scripts/
 │   ├── generate-icons.py       马卡龙图标生成（Pillow，4× 超采样）
 │   ├── check-palette.mjs       20 对颜色的 WCAG AA 断言
-│   └── e2e-check.mjs           Playwright 冒烟验收（17 项）
+│   ├── check-data.mjs          菜品 / 做法 / 食材数据校验
+│   ├── shots.mjs               截图脚本（人工核对视觉用，输出到 shots/）
+│   └── e2e-check.mjs           Playwright 冒烟验收（21 项）
 ├── src/
 │   ├── components/             5 个共享组件
 │   ├── composables/useInstall.ts   安装状态（单例，模块级 ref）
