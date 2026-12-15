@@ -33,8 +33,23 @@ export const useDishStore = defineStore('dishes', () => {
     })
   }
 
+  /**
+   * 写库前必须转成 plain 对象。
+   *
+   * `dishes` 是 reactive 数组，`byId` / `byName` 返回的是 Vue Proxy。
+   * IndexedDB 的结构化克隆不能克隆 Proxy，会抛 DataCloneError。
+   * 而 `{ ...dish }` 只是浅拷贝 —— 顶层成了普通对象，但 mealTimes /
+   * flavorTags 这些数组字段还是 Proxy，照样炸。
+   *
+   * 所以统一用 JSON 深拷贝兜住：Dish 全是基本类型和字符串数组，
+   * 没有 Date / Blob / undefined 语义，JSON 往返是安全的。
+   */
+  function toPlain(dish: Dish): Dish {
+    return JSON.parse(JSON.stringify(dish)) as Dish
+  }
+
   async function save(dish: Dish): Promise<void> {
-    await db.putDish(dish)
+    await db.putDish(toPlain(dish))
     await load(true)
   }
 
@@ -140,7 +155,8 @@ export const useLogStore = defineStore('logs', () => {
   }
 
   async function update(log: MealLog): Promise<void> {
-    await db.putLog(log)
+    // 同 dish：调用方可能传进来的是响应式记录，Proxy 没法结构化克隆
+    await db.putLog(JSON.parse(JSON.stringify(log)) as MealLog)
     await loadToday()
     await loadAll()
   }

@@ -188,19 +188,42 @@ if (chipCount > 0) {
   const recText = await page.locator('.results').innerText().catch(() => '')
   check('推荐结果按食材命中', /主要食材/.test(recText), recText.slice(0, 120))
 
-  // 收藏推荐菜必须同时进候选池，否则「推荐 → 收藏 → 转盘」断在最后一步：
-  // 菜谱里有了，转盘永远转不到它。
-  const recName = await page.locator('.recipe .recipe__name-row h3').first().innerText()
+  // 收藏必须真的写进 DB 的 isFavorite 字段。
+  // 早先这里只断言「菜名出现在候选池」—— 而 323 道内置菜本来就在候选池，
+  // 于是 DataCloneError 让收藏彻底失效时，这条断言照样是绿的（假阳性）。
+  const recName = (await page.locator('.recipe .recipe__name-row h3').first().innerText()).trim()
   await page.locator('.recipe .fav').first().click()
   await page.waitForTimeout(1200)
-  await page.goto(BASE + '/#/pool', { waitUntil: 'networkidle' })
-  await page.waitForTimeout(900)
-  const poolAfterFav = await page.locator('body').innerText()
+  const favState = await page.evaluate(async (name) => {
+    const db = await new Promise((res, rej) => {
+      const r = indexedDB.open('what-to-eat-db')
+      r.onsuccess = () => res(r.result)
+      r.onerror = () => rej(r.error)
+    })
+    const all = await new Promise((res) => {
+      const r = db.transaction('dishes', 'readonly').objectStore('dishes').getAll()
+      r.onsuccess = () => res(r.result)
+    })
+    const hit = all.find((d) => d.name === name)
+    return { found: Boolean(hit), isFavorite: hit?.isFavorite === true, total: all.length }
+  }, recName)
   check(
-    '收藏推荐菜后进入候选池',
-    poolAfterFav.includes(recName.trim()),
-    `收藏「${recName.trim()}」，候选池里${poolAfterFav.includes(recName.trim()) ? '有' : '没有'}`,
+    '收藏写入 DB 的 isFavorite',
+    favState.found && favState.isFavorite,
+    `「${recName}」found=${favState.found} isFavorite=${favState.isFavorite}`,
   )
+
+  // 收藏的那个 ★ 要立刻变成实心，说明 UI 读的是同一份状态
+  const favGlyph = (await page.locator('.recipe .fav').first().innerText()).trim()
+  check('收藏后按钮变实心', favGlyph === '★', `glyph=${favGlyph}`)
+
+  // 菜谱页「只看收藏」必须能看到它
+  await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(900)
+  await page.locator('.chip', { hasText: '只看收藏' }).first().click()
+  await page.waitForTimeout(800)
+  const favListText = await page.locator('body').innerText()
+  check('只看收藏里能看到刚收藏的菜', favListText.includes(recName), recName)
   await shot('06-ingredients')
 }
 
