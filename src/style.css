@@ -210,6 +210,28 @@ ul {
   color: var(--text);
 }
 
+/* 已经完成的状态（转盘页记过一次之后的「已记录」）。
+   保持按钮的形状和位置不变，只换成灰底灰字 —— 不换成绿色勾，
+   是因为这个动作本身没有「成功」以外的含义，不需要庆祝。 */
+.btn--done,
+.btn--done:disabled {
+  background: var(--fill);
+  color: var(--muted);
+  box-shadow: none;
+}
+
+/* 破坏性动作（删除/清空）。用 --danger 承载文字色，底色取它的浅色版，
+   保证和主按钮同一套形状，只是语义不同。 */
+.btn--danger {
+  background: var(--danger);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(201, 62, 96, 0.24);
+}
+
+.btn--danger:active {
+  filter: brightness(0.94);
+}
+
 .btn--sm {
   padding: 7px 12px;
   font-size: 13px;

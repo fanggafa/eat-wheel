@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDishStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, MEAL_ORDER } from '@/types'
 import { candyClass, copyText, dishEmoji, normalizeUrl } from '@/utils/common'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import TopBar from '@/components/TopBar.vue'
 
 const route = useRoute()
@@ -46,13 +47,26 @@ async function copyVideo(): Promise<void> {
   ui.showToast(ok ? '已复制视频链接' : '复制失败，请长按链接手动复制')
 }
 
-async function removeRecipe(): Promise<void> {
+/**
+ * 删除这道菜。
+ *
+ * 二次确认走自绘弹层而不是 window.confirm：PWA 以 standalone 模式启动时
+ * 系统会静默拦掉 confirm 并返回 false，点了看起来没反应。
+ */
+const confirmingRemove = ref(false)
+
+function askRemoveRecipe(): void {
   if (!recipe.value) return
   if (recipe.value.isPreset) {
     ui.showToast('预设菜品不可删除')
     return
   }
-  if (!window.confirm(`删除「${recipe.value.name}」？`)) return
+  confirmingRemove.value = true
+}
+
+async function confirmRemoveRecipe(): Promise<void> {
+  confirmingRemove.value = false
+  if (!recipe.value) return
   try {
     await dishStore.remove(recipe.value.id)
     ui.showToast('已删除')
@@ -122,7 +136,7 @@ onMounted(() => {
         <p v-else class="muted small">还没有填写步骤</p>
       </section>
 
-      <button v-if="!recipe.isPreset" type="button" class="btn btn--ghost btn--block delete" @click="removeRecipe">删除这道菜</button>
+      <button v-if="!recipe.isPreset" type="button" class="btn btn--ghost btn--block delete" @click="askRemoveRecipe">删除这道菜</button>
     </template>
 
     <div v-else class="card empty">
@@ -131,6 +145,16 @@ onMounted(() => {
       <p class="small">可能已经被删除了</p>
       <router-link to="/recipes" class="btn btn--soft btn--sm" style="margin-top: 14px">回菜谱列表</router-link>
     </div>
+
+    <ConfirmDialog
+      :open="confirmingRemove"
+      title="删除这道菜？"
+      :message="recipe ? `「${recipe.name}」会从菜谱和候选池一起移除，不可恢复。` : ''"
+      confirm-text="删除"
+      danger
+      @confirm="confirmRemoveRecipe"
+      @cancel="confirmingRemove = false"
+    />
   </div>
 </template>
 

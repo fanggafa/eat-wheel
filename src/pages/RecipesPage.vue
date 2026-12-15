@@ -235,7 +235,7 @@ onMounted(() => {
             :aria-label="recipe.isFavorite ? '取消收藏' : '收藏'"
             @click.stop="toggleFavorite(recipe.id)"
           >
-            {{ recipe.isFavorite ? '★' : '☆' }}
+            <span aria-hidden="true">★</span>
           </button>
         </div>
         <p v-if="recipe.ingredientTags.length" class="recipe__ings">
@@ -373,27 +373,40 @@ onMounted(() => {
   flex-shrink: 0;
 }
 
+/*
+ * 收藏按钮。
+ *
+ * 早先是 19px 的 ☆ 空心细线，颜色只有 32% 透明度，一眼看过去像水印，
+ * 用户反馈「线条太细了」。空心星这个字符本身就是细线，加粗也没用 ——
+ * 所以两态都用实心 ★，靠颜色和底托区分：未收藏浅粉描边，收藏后实心渐变。
+ */
 .recipe__fav {
   flex-shrink: 0;
-  width: 34px;
-  height: 34px;
-  margin: -4px -4px 0 0;
-  border: none;
-  background: transparent;
-  font-size: 19px;
+  width: 36px;
+  height: 36px;
+  margin: -6px -6px 0 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(201, 62, 96, 0.22);
+  background: rgba(255, 240, 244, 0.9);
+  font-size: 17px;
   line-height: 1;
-  color: rgba(160, 44, 72, 0.32);
+  color: rgba(201, 62, 96, 0.38);
   cursor: pointer;
   border-radius: 50%;
-  transition: color 0.15s ease, transform 0.12s ease;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease,
+    transform 0.12s ease;
 }
 
 .recipe__fav--on {
-  color: #c93e60;
+  border-color: transparent;
+  background: linear-gradient(135deg, #ff8fab, #e8547c);
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(160, 30, 60, 0.28);
 }
 
 .recipe__fav:active {
-  transform: scale(0.86);
+  transform: scale(0.88);
 }
 
 .recipe__main {
