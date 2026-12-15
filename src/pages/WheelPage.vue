@@ -48,7 +48,12 @@ const mealHint = computed(() => {
 })
 
 function resize(): void {
-  size.value = Math.min(320, Math.max(240, window.innerWidth - 56))
+  // 先按宽度算（留 56px 给左右呼吸），再用上限封顶。
+  // 早先 cap 是 320，在 390 宽的机型上白留了 14px，
+  // 且没有考虑竖向：小屏机型转盘会顶到筛选条。
+  const byWidth = window.innerWidth - 56
+  const byHeight = window.innerHeight * 0.46
+  size.value = Math.round(Math.min(360, Math.max(232, Math.min(byWidth, byHeight))))
 }
 
 function defaultMeal(dish: Dish): MealTime {
@@ -161,7 +166,7 @@ onBeforeUnmount(() => {
       每次从全部 {{ candidates.length }} 道候选中真正随机抽取
     </p>
 
-    <div v-if="candidates.length" class="wheel-wrap">
+    <div v-if="candidates.length" class="wheel-wrap" :class="{ 'wheel-wrap--grow': !resultDish }">
       <WheelCanvas
         ref="wheelRef"
         :items="wheelNames"
@@ -232,6 +237,15 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/*
+ * 页面本身要能被 flex 子项撑开，否则 .wheel-wrap--grow 的 flex:1 没有参照，
+ * 会退化成内容高度、底部照样留白。min-height 已在 .page 里设成 100vh。
+ */
+.wheel-page {
+  display: flex;
+  flex-direction: column;
+}
+
 .hero {
   display: flex;
   align-items: center;
@@ -307,6 +321,21 @@ onBeforeUnmount(() => {
 
 .wheel-wrap {
   padding: 8px 0 4px;
+}
+
+/*
+ * 没有结果时，转盘是页面上唯一的主角，让它吃掉剩余的竖向空间并居中。
+ * 否则底部会剩下一大块死白，看起来像「页面没加载完」——
+ * 有结果之后（结果卡片接在下面）就不能再撑开，否则卡片被推到屏幕外。
+ *
+ * 用 flex:1 而不是写死 min-height：页面本身是 flex 列，剩余空间由浏览器算，
+ * 换机型、换了安装提示条高度都不用调数值。
+ */
+.wheel-wrap--grow {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .wheel-hint {
