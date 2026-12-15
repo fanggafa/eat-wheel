@@ -198,12 +198,7 @@ localStorage.removeItem('eat-wheel-seed-version')
 
 ## 八、规则靠脚本来守
 
-文档定了规则但没人执行，等于没写 —— 本项目第一轮就吃过这个亏：
-六次提交里含一次用户可见的配色重做（按 §二 该升 MINOR），
-`package.json` 却一路停在 `1.0.0`，也一个 tag 都没打。
-根因是 §四 的发布流程**漏了打 tag 这一步**，照着文档做自然不会有 tag。
-
-所以规则改由 `scripts/check-version.mjs`（`npm run check:version`）守着，
+版本规则由 `scripts/check-version.mjs`（`npm run check:version`）强制，
 已接进 `npm run verify` 与 CI：
 
 | 断言 | 防的是什么 |
@@ -212,7 +207,7 @@ localStorage.removeItem('eat-wheel-seed-version')
 | 最新 tag 不低于 `version` | 版本号回退几乎是笔误 |
 | 源码里无硬编码版本号 | 唯一真相必须是 `package.json` |
 | 构建产物含 `version` | `__APP_VERSION__` 注入失效会让页面显示 `undefined` |
-| `versioning.md` 含 `git tag -a` | 就是上面那个根因，防止文档再漏掉一步 |
+| `versioning.md` 含 `git tag -a` | 防止本节的发布流程漏掉打 tag 这一步 |
 
-最后一条看起来多余（「用脚本检查文档里有没有某段文字」），
-但它正是这次事故的直接防线，而且成本极低。
+最后一条是「用脚本检查文档里有没有某段文字」，看着多余，
+但它守的正是最容易漏的环节：文档少写一步，照着做就一定少做一步。
