@@ -56,16 +56,24 @@ export const useDishStore = defineStore('dishes', () => {
   /**
    * 新建一道菜。
    *
-   * `videoUrl` 从必填改成可选并在这里兜底成空串：界面上已经没有视频链接这个字段了，
-   * 让每个调用方（编辑页、食材页收藏/看做法）各自传一个 `videoUrl: ''` 是纯噪音。
+   * `videoUrl` / `prep` / `tips` 都是可选并在这里兜底成空串：
+   * 界面上要么没有这个输入框（videoUrl），要么允许留空（食材准备、小贴士），
+   * 让每个调用方（编辑页、食材页收藏/看做法、候选池快速添加）各自补一遍纯噪音。
    */
   async function create(
-    input: Omit<Dish, 'id' | 'isPreset' | 'isEnabled' | 'isFavorite' | 'createdAt' | 'videoUrl'> & {
+    input: Omit<
+      Dish,
+      'id' | 'isPreset' | 'isEnabled' | 'isFavorite' | 'createdAt' | 'videoUrl' | 'prep' | 'tips'
+    > & {
       videoUrl?: string
+      prep?: string
+      tips?: string
     },
   ): Promise<Dish> {
     const dish: Dish = {
       videoUrl: '',
+      prep: '',
+      tips: '',
       ...input,
       id: uid('dish-'),
       isPreset: false,

@@ -38,19 +38,69 @@ function block(src, startMarker, endMarker) {
   return src.slice(s, e < 0 ? src.length : e)
 }
 
-// —— 1. 食材表 ——
+// —— 1. 食材表（三级：大类 → 小分类 → 具体食材）——
+//
+// 断言的重点是「每样具体食材有且只有一个位置」：早先两级时「猪肝」「牛腩」
+// 这类词没地方放，只能笼统写成「猪肉」「牛肉」，分类页就只剩一个「猪肉」——
+// 数据里的名字不精确，界面怎么排都不对。
 const groupBlock = block(knowledge, 'INGREDIENT_GROUPS', 'export const INGREDIENTS')
-const groups = [...groupBlock.matchAll(/title: '([^']+)'[\s\S]*?items: \[([\s\S]*?)\]/g)].map((m) => ({
-  title: m[1],
-  items: [...m[2].matchAll(/'([^']+)'/g)].map((x) => x[1]),
-}))
-const knownIngredients = new Set(groups.flatMap((g) => g.items))
+const groups = []
+{
+  // 先按「大类标题」切开，再在各段里收小分类 —— 大类的花括号里套着小分类的
+  // 花括号，用一个大正则跨层匹配会把两层搅在一起（小分类会被吞成 0 个）。
+  const marks = [...groupBlock.matchAll(/^    title: '([^']+)',$/gm)]
+  for (let i = 0; i < marks.length; i++) {
+    const from = marks[i].index
+    const to = i + 1 < marks.length ? marks[i + 1].index : groupBlock.length
+    const seg = groupBlock.slice(from, to)
+    const sub = [...seg.matchAll(/^ {8}title: '([^']+)',$([\s\S]*?)^ {6}\},$/gm)].map((sm) => ({
+      title: sm[1],
+      items: [...sm[2].matchAll(/'([^']+)'/g)].map((x) => x[1]),
+    }))
+    groups.push({ title: marks[i][1], sub })
+  }
+}
+const knownIngredients = new Set(groups.flatMap((g) => g.sub.flatMap((s) => s.items)))
 const ingredientTotal = knownIngredients.size
+const subTotal = groups.reduce((n, g) => n + g.sub.length, 0)
 
-if (groups.length === 8) ok(`食材分为 ${groups.length} 组`)
-else fail(`食材应为 8 组，实际 ${groups.length} 组`)
+if (groups.length >= 4) ok(`食材分为 ${groups.length} 个大类 / ${subTotal} 个小分类`)
+else fail(`食材大类应不少于 4 个，实际 ${groups.length} 个`)
 
-const dupIngredient = groups.flatMap((g) => g.items).filter((x, i, a) => a.indexOf(x) !== i)
+// 大类标题必须与 INGREDIENT_TAGS 完全一致：候选池、筛选抽屉都拿它当 key
+const bigTitles = groups.map((g) => g.title)
+const tagList = (() => {
+  const m = types.match(/export const INGREDIENT_TAGS = \[([^\]]*)\]/)
+  return m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : []
+})()
+if (!bigTitles.length || !tagList.length) {
+  fail('没能解析出食材大类或 INGREDIENT_TAGS')
+} else {
+  const missingTag = bigTitles.filter((t) => !tagList.includes(t))
+  const missingGroup = tagList.filter((t) => !bigTitles.includes(t))
+  if (!missingTag.length && !missingGroup.length) ok('食材大类与 INGREDIENT_TAGS 一一对应')
+  else {
+    if (missingTag.length) fail(`大类不在 INGREDIENT_TAGS 里：${missingTag.join('、')}`)
+    if (missingGroup.length) fail(`INGREDIENT_TAGS 里的大类没有对应分组：${missingGroup.join('、')}`)
+  }
+}
+
+// 小分类标题不能在同一大类里重复（左栏会出现两个一样的按钮）
+const dupSub = groups.flatMap((g) => {
+  const t = g.sub.map((s) => s.title)
+  return t.filter((x, i) => t.indexOf(x) !== i).map((x) => `${g.title}/${x}`)
+})
+if (!dupSub.length) ok('小分类标题无重复')
+else fail(`小分类重名：${[...new Set(dupSub)].join('、')}`)
+
+// 空分组会让左栏点进去是一片空白
+const emptySub = groups.flatMap((g) => g.sub.filter((s) => !s.items.length).map((s) => `${g.title}/${s.title}`))
+if (!emptySub.length) ok('没有空的小分类')
+else fail(`小分类没有食材：${emptySub.join('、')}`)
+
+const dupIngredient = groups
+  .flatMap((g) => g.sub.flatMap((s) => s.items))
+  .filter((x, i, a) => a.indexOf(x) !== i)
 if (!dupIngredient.length) ok(`${ingredientTotal} 种食材无重名`)
 else fail(`食材重名：${[...new Set(dupIngredient)].join('、')}`)
 
@@ -153,7 +203,54 @@ if (!tagFailures.length) {
   }
 }
 
-// —— 5. 单一数据源：不允许再出现第二份菜品表 ——
+// —— 5. 详细做法（details.ts）——
+//
+// 这一份是按菜名挂到 catalog 上的：菜名写错就挂不上，那道菜会静悄悄退回简版，
+// 界面上看不出任何异常 —— 所以名字匹配必须断言。
+const detailsSrc = read('src/db/details.ts')
+const detailKeys = [...detailsSrc.matchAll(/^  "([^"]+)": \{$/gm)].map((m) => m[1])
+const rowNames = new Set(rows.map((r) => r.name))
+const orphanDetail = detailKeys.filter((n) => !rowNames.has(n))
+if (!orphanDetail.length) ok(`详细做法 ${detailKeys.length} 道，菜名全部能对上`)
+else fail(`详细做法里有 catalog 中不存在的菜名：${orphanDetail.slice(0, 8).join('、')}`)
+
+// 详细版的每一步要写成「小标题：正文」：详情页靠冒号切出加粗的小标题，
+// 没有冒号的步骤会退化成普通一行，整篇看起来就是没排版的大段文字。
+{
+  const blocks = [...detailsSrc.matchAll(/^  "([^"]+)": \{$([\s\S]*?)^  \},$/gm)]
+  const badStep = []
+  const badPrep = []
+  const thin = []
+  for (const b of blocks) {
+    const name = b[1]
+    const body = b[2]
+    const steps = [...(body.match(/\n    steps: \[([\s\S]*?)\n    \],/) ?? [])][1] ?? ''
+    const stepLines = [...steps.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`))
+    const preps = [...(body.match(/\n    prep: \[([^\]]*)\],/) ?? [])][1] ?? ''
+    const prepLines = [...preps.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`))
+    if (stepLines.length < 5) thin.push(`${name}(${stepLines.length}步)`)
+    if (prepLines.length < 2) thin.push(`${name}(食材${prepLines.length}项)`)
+    for (const s of stepLines) {
+      const i = s.search(/[：:]/)
+      // 小标题限 12 字以内：超过这个长度多半是把正文里的冒号当成了标题
+      if (i <= 0 || i > 12) badStep.push(`${name}(${s.slice(0, 12)})`)
+    }
+    for (const p of prepLines) {
+      if (!/[：:]/.test(p)) badPrep.push(`${name}(${p.slice(0, 10)})`)
+    }
+  }
+  if (blocks.length !== detailKeys.length) {
+    fail(`详细做法的分块数(${blocks.length})与条目数(${detailKeys.length})不一致`)
+  }
+  if (!badStep.length) ok('详细步骤都带小标题')
+  else fail(`步骤缺小标题或标题过长：${[...new Set(badStep)].slice(0, 8).join('、')}`)
+  if (!badPrep.length) ok('食材准备都写成「食材：用量」')
+  else fail(`食材准备缺用量：${[...new Set(badPrep)].slice(0, 8).join('、')}`)
+  if (!thin.length) ok('详细做法每道不少于 5 步 / 2 项食材')
+  else fail(`详细做法内容过薄：${thin.slice(0, 8).join('、')}`)
+}
+
+// —— 6. 单一数据源：不允许再出现第二份菜品表 ——
 if (!/SEED_TUPLES/.test(seed)) ok('seed.ts 不再维护独立的菜品清单')
 else fail('seed.ts 里又出现了 SEED_TUPLES，数据又分叉成两份')
 

@@ -114,7 +114,7 @@ v1 → v2 升级时 `recipes` 表被 `deleteObjectStore` 丢弃，旧的同名�
 
 ### 4.2 唯一数据源：`catalog.ts`
 
-518 道菜全部在 `src/db/catalog.ts` 里，一行一道：
+518 道菜全部在 `src/db/catalog.ts` 里，一行一道；详细做法（用量 / 小标题步骤 / 小贴士）单独在 `src/db/details.ts`，按菜名挂接、懒加载：
 
 ```ts
 const ROWS: Row[] = [
@@ -124,27 +124,50 @@ const ROWS: Row[] = [
 ```
 
 `seed.ts` 不再维护自己的菜名清单，只负责把 catalog 转成 `Dish` 并分配稳定 id
-（`preset-001`…）。`knowledge.ts` 只剩 90 种食材的分组。
+（`preset-001`…）。`knowledge.ts` 只剩食材的三级分类表。
 
 `check:data` 会断言这件事：`seed.ts` 里若再次出现 `SEED_TUPLES` 就报错，
 防止数据重新分叉成两份。
 
+### 4.2.1 详细做法：`details.ts` 为什么要单独一个文件
+
+`DETAILS` 按菜名挂接三段内容（`prep` 食材用量 / `steps` 带小标题的步骤 / `tips` 小贴士），
+当前覆盖 120 道，其余沿用 catalog 的简版做法。
+
+拆开的原因只有一条：**首屏体积**。这段数据约 138 KB，拼进 `catalog.ts` 会让首屏 JS
+从 356 KB 涨到 490 KB，直接撞破 `check:dist` 的 400 KB 门禁。
+
+做法是 `db/index.ts` 在灌种子时**动态 import**：
+
+```ts
+const { DETAILS } = await import('./details')
+const presets = buildPresetDishes(DETAILS)
+```
+
+Rollup 把它切成独立 chunk，只在播种那一次加载。Service Worker 照常预缓存，
+离线依旧可用 —— 代价是首屏那次 seeding 多一个本地 chunk 的读取。
+
+键是菜名，写错就静悄悄退回简版（界面上看不出任何异常），所以 `check:data`
+断言每个键都能在 `ROWS` 里找到。
+
 ### 4.3 预设菜品种子：带版本号的幂等刷新
 
-`SEED_VERSION`（当前 **4**）+ localStorage key `what-to-eat-seed-version`。
+`SEED_VERSION`（当前 **6**）+ localStorage key `what-to-eat-seed-version`。
 
 三条必须保住的语义：
 
 1. **用户的启停与收藏不能被刷掉** —— 写入时用旧记录的 `isEnabled` / `isFavorite` 覆盖种子默认值。
 2. **自建菜品绝不能被删** —— 删除只在 `isPreset === true` 范围内进行。
-3. **用户改过的做法不被空值覆盖** —— `steps: dish.steps || old?.steps || ''`。
+3. **用户改过的做法不被空值覆盖** —— `steps` / `prep` / `tips` 都写成
+   `dish.x || old?.x || ''`：新种子没这段内容时保留用户填的，而不是清空。
 
 ### 4.4 数据规模（写文档 / 改数据时必须同步）
 
 | 数据 | 数量 | 来源 |
 |---|---|---|
 | 菜品 | **518**（含全部预设菜） | `src/db/catalog.ts` 的 `ROWS` |
-| 食材 | **90**（8 组） | `src/db/knowledge.ts` 的 `INGREDIENT_GROUPS` |
+| 详细做法 | **120** | `src/db/details.ts` 的 `DETAILS` |
+| 食材 | **139**（6 大类 / 20 小分类） | `src/db/knowledge.ts` 的 `INGREDIENT_GROUPS` |
 
 `ROWS` 用紧凑元组存：`[菜名, 餐段码(b/l/d), 口味, 食材, 分类, 做法]`，多值用 `/` 分隔，
 启动时由 `buildPresetDishes()` 展开成 `Dish`。每道菜自带做法，所以不存在
