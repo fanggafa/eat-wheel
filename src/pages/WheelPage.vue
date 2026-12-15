@@ -1,0 +1,367 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import WheelCanvas from '@/components/WheelCanvas.vue'
+import FilterDrawer from '@/components/FilterDrawer.vue'
+import { useDishStore, useLogStore, useRecipeStore, useUiStore } from '@/stores'
+import { MEAL_LABELS, type Dish, type MealTime, type WheelFilters } from '@/types'
+import { currentMealTime, dishEmoji, pickRandom, shuffle } from '@/utils/common'
+
+const router = useRouter()
+const dishStore = useDishStore()
+const logStore = useLogStore()
+const recipeStore = useRecipeStore()
+const ui = useUiStore()
+
+const wheelRef = ref<InstanceType<typeof WheelCanvas> | null>(null)
+const filters = ref<WheelFilters>({ mealTime: '', flavors: [], ingredients: [], categories: [] })
+const drawerVisible = ref(false)
+const wheelDishes = ref<Dish[]>([])
+const resultDish = ref<Dish | null>(null)
+const chosenMeal = ref<MealTime>('lunch')
+const spinning = ref(false)
+const size = ref(300)
+
+const wheelNames = computed(() => wheelDishes.value.map((d) => d.name))
+const candidates = computed(() => dishStore.filter(filters.value))
+
+const filterChips = computed(() => {
+  const chips: string[] = []
+  if (filters.value.mealTime) chips.push(MEAL_LABELS[filters.value.mealTime as MealTime])
+  chips.push(...filters.value.flavors, ...filters.value.ingredients, ...filters.value.categories)
+  return chips
+})
+
+const hasFilter = computed(() => filterChips.value.length > 0)
+
+const resultMealTimes = computed<MealTime[]>(() => {
+  if (!resultDish.value) return []
+  const supported = resultDish.value.mealTimes.filter((m) => m !== 'snack')
+  return supported.length ? supported : resultDish.value.mealTimes
+})
+
+const mealHint = computed(() => {
+  if (!resultDish.value) return ''
+  const current = currentMealTime()
+  if (resultDish.value.mealTimes.includes(current)) return ''
+  return `这个点通常不吃这个，已按菜品习惯选为${MEAL_LABELS[chosenMeal.value]}`
+})
+
+function resize(): void {
+  size.value = Math.min(320, Math.max(240, window.innerWidth - 56))
+}
+
+function defaultMeal(dish: Dish): MealTime {
+  const current = currentMealTime()
+  if (dish.mealTimes.includes(current)) return current
+  return dish.mealTimes.find((m) => m !== 'snack') ?? dish.mealTimes[0] ?? 'lunch'
+}
+
+async function spinNow(): Promise<void> {
+  if (spinning.value) return
+  if (!candidates.value.length) {
+    ui.showToast('当前筛选没有候选菜品')
+    return
+  }
+  spinning.value = true
+  const chosen = pickRandom(candidates.value) as Dish
+  const rest = shuffle(candidates.value.filter((d) => d.id !== chosen.id)).slice(0, 11)
+  wheelDishes.value = shuffle([chosen, ...rest])
+  resultDish.value = chosen
+  chosenMeal.value = defaultMeal(chosen)
+  await nextTick()
+  const index = wheelDishes.value.findIndex((d) => d.id === chosen.id)
+  wheelRef.value?.spin(index)
+}
+
+function handleSpinEnd(_item: string, index: number): void {
+  spinning.value = false
+  const dish = wheelDishes.value[index]
+  if (dish) {
+    resultDish.value = dish
+    chosenMeal.value = defaultMeal(dish)
+  }
+}
+
+function handleCenterClick(): void {
+  void spinNow()
+}
+
+function applyFilters(next: WheelFilters): void {
+  filters.value = next
+  drawerVisible.value = false
+  wheelDishes.value = []
+  resultDish.value = null
+}
+
+function resetFilters(): void {
+  filters.value = { mealTime: '', flavors: [], ingredients: [], categories: [] }
+  drawerVisible.value = false
+  wheelDishes.value = []
+  resultDish.value = null
+}
+
+async function eatThis(): Promise<void> {
+  if (!resultDish.value) return
+  await logStore.add({
+    dishName: resultDish.value.name,
+    mealTime: chosenMeal.value,
+    source: 'wheel',
+  })
+  ui.showToast(`已记录到${MEAL_LABELS[chosenMeal.value]}`)
+}
+
+async function viewRecipe(): Promise<void> {
+  const dish = resultDish.value
+  if (!dish) return
+  await recipeStore.load()
+  const recipes = recipeStore.recipes
+  const exact = recipes.find((r) => r.dishName === dish.name)
+  const fuzzy = exact ?? recipes.find((r) => r.dishName.includes(dish.name) || dish.name.includes(r.dishName))
+  if (fuzzy) {
+    router.push(`/recipes/${fuzzy.id}`)
+  } else {
+    router.push({ path: '/recipes/new', query: { name: dish.name } })
+  }
+}
+
+onMounted(async () => {
+  resize()
+  window.addEventListener('resize', resize)
+  await dishStore.load()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', resize)
+})
+</script>
+
+<template>
+  <div class="page wheel-page">
+    <header class="hero">
+      <div>
+        <h1 class="hero__title">今天吃什么</h1>
+        <p class="hero__sub">转一下，交给运气决定</p>
+      </div>
+      <router-link to="/pool?add=1" class="btn btn--soft btn--sm">＋ 加菜</router-link>
+    </header>
+
+    <button type="button" class="filter-bar" @click="drawerVisible = true">
+      <span class="filter-bar__label">
+        <template v-if="hasFilter">
+          {{ filterChips.join(' · ') }}
+        </template>
+        <template v-else>筛选菜品</template>
+      </span>
+      <span class="filter-bar__count">{{ candidates.length }} 道候选</span>
+      <span class="filter-bar__arrow">▾</span>
+    </button>
+
+    <p class="pool-tip">
+      每次从全部 {{ candidates.length }} 道候选中真正随机抽取
+    </p>
+
+    <div v-if="candidates.length" class="wheel-wrap">
+      <WheelCanvas
+        ref="wheelRef"
+        :items="wheelNames"
+        :size="size"
+        @spin-end="handleSpinEnd"
+        @center-click="handleCenterClick"
+      />
+      <p v-if="!resultDish" class="wheel-hint">点转盘中央的 GO 或下方按钮开始</p>
+      <button v-else type="button" class="btn btn--primary btn--block spin-again" @click="spinNow">
+        再转一次
+      </button>
+    </div>
+
+    <div v-else class="card empty">
+      <div class="empty__icon">🍽️</div>
+      <p>当前筛选条件下没有候选菜品</p>
+      <button type="button" class="btn btn--soft btn--sm" style="margin-top: 12px" @click="resetFilters">
+        重置筛选
+      </button>
+    </div>
+
+    <section v-if="resultDish" class="card result">
+      <div class="result__head">
+        <span class="result__emoji">{{ dishEmoji(resultDish.name) }}</span>
+        <div>
+          <h2 class="result__name">{{ resultDish.name }}</h2>
+          <p class="result__tags">
+            <span v-for="tag in [...resultDish.flavorTags, ...resultDish.categoryTags]" :key="tag" class="tag">{{ tag }}</span>
+          </p>
+        </div>
+      </div>
+
+      <p class="result__label">记到哪一餐？</p>
+      <div class="chips result__meals">
+        <button
+          v-for="meal in resultMealTimes"
+          :key="meal"
+          type="button"
+          class="chip"
+          :class="{ 'chip--active': chosenMeal === meal }"
+          @click="chosenMeal = meal"
+        >
+          {{ MEAL_LABELS[meal] }}
+        </button>
+      </div>
+      <p v-if="mealHint" class="result__hint">{{ mealHint }}</p>
+
+      <div class="result__actions">
+        <button type="button" class="btn btn--primary" style="flex: 1" @click="eatThis">就吃这个</button>
+        <button type="button" class="btn btn--ghost" @click="viewRecipe">看做法</button>
+      </div>
+    </section>
+
+    <FilterDrawer
+      :visible="drawerVisible"
+      :filters="filters"
+      @close="drawerVisible = false"
+      @apply="applyFilters"
+      @reset="resetFilters"
+    />
+  </div>
+</template>
+
+<style scoped>
+.hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 2px 14px;
+}
+
+.hero__title {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+.hero__sub {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.filter-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  border-radius: 14px;
+  padding: 11px 14px;
+  box-shadow: var(--shadow);
+  text-align: left;
+}
+
+.filter-bar__label {
+  flex: 1;
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.filter-bar__count {
+  font-size: 12px;
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+  border-radius: 999px;
+  padding: 2px 9px;
+  flex-shrink: 0;
+}
+
+.filter-bar__arrow {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pool-tip {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+  margin: 10px 0 2px;
+}
+
+.wheel-wrap {
+  padding: 8px 0 4px;
+}
+
+.wheel-hint {
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.spin-again {
+  margin-top: 10px;
+  max-width: 320px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.result {
+  margin-top: 16px;
+  animation: slideUp 0.25s ease;
+}
+
+.result__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.result__emoji {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.result__name {
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.result__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.result__label {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 600;
+  margin: 14px 0 8px;
+}
+
+.result__hint {
+  font-size: 12px;
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-top: 10px;
+}
+
+.result__actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+</style>

@@ -1,0 +1,76 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { useInstall } from '@/composables/useInstall'
+
+const { canInstall, installed, standalone, isIOS, install } = useInstall()
+const closed = ref(localStorage.getItem('eat-wheel-install-closed') === '1')
+
+async function handleInstall(): Promise<void> {
+  await install()
+}
+
+function close(): void {
+  closed.value = true
+  localStorage.setItem('eat-wheel-install-closed', '1')
+}
+</script>
+
+<template>
+  <div v-if="!closed && !installed && !standalone" class="install">
+    <div class="install__text">
+      <strong>把「今天吃什么」装到桌面</strong>
+      <span v-if="isIOS" class="small muted">点底部分享按钮 → 添加到主屏幕</span>
+      <span v-else-if="canInstall" class="small muted">一键安装，像 App 一样打开</span>
+      <span v-else class="small muted">用浏览器菜单里的「安装应用 / 添加到主屏幕」</span>
+    </div>
+    <div class="install__actions">
+      <button
+        v-if="canInstall"
+        type="button"
+        class="btn btn--primary btn--sm"
+        @click="handleInstall"
+      >
+        安装
+      </button>
+      <button type="button" class="install__close" aria-label="关闭提示" @click="close">✕</button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.install {
+  margin: 10px 12px 0;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  animation: slideUp 0.25s ease;
+}
+
+.install__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+}
+
+.install__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.install__close {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #f7f1ec;
+  color: var(--muted);
+  font-size: 12px;
+}
+</style>

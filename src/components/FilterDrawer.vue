@@ -1,0 +1,227 @@
+<script setup lang="ts">
+import { reactive, watch } from 'vue'
+import { CATEGORY_TAGS, FLAVOR_TAGS, INGREDIENT_TAGS, type WheelFilters } from '@/types'
+
+const props = defineProps<{ visible: boolean; filters: WheelFilters }>()
+const emit = defineEmits<{
+  (e: 'close'): void
+  (e: 'apply', filters: WheelFilters): void
+  (e: 'reset', filters: WheelFilters): void
+}>()
+
+const MEAL_OPTIONS: Array<{ value: WheelFilters['mealTime']; label: string }> = [
+  { value: '', label: '全部' },
+  { value: 'breakfast', label: '早餐' },
+  { value: 'lunch', label: '午餐' },
+  { value: 'dinner', label: '晚餐' },
+]
+
+const draft = reactive<WheelFilters>({
+  mealTime: '',
+  flavors: [],
+  ingredients: [],
+  categories: [],
+})
+
+watch(
+  () => props.visible,
+  (v) => {
+    if (v) {
+      draft.mealTime = props.filters.mealTime
+      draft.flavors = [...props.filters.flavors]
+      draft.ingredients = [...props.filters.ingredients]
+      draft.categories = [...props.filters.categories]
+    }
+  },
+)
+
+function toggle(key: 'flavors' | 'ingredients' | 'categories', value: string): void {
+  const list = draft[key]
+  const idx = list.indexOf(value)
+  if (idx >= 0) list.splice(idx, 1)
+  else list.push(value)
+}
+
+function reset(): void {
+  emit('reset', { mealTime: '', flavors: [], ingredients: [], categories: [] })
+}
+
+function apply(): void {
+  emit('apply', {
+    mealTime: draft.mealTime,
+    flavors: [...draft.flavors],
+    ingredients: [...draft.ingredients],
+    categories: [...draft.categories],
+  })
+}
+</script>
+
+<template>
+  <transition name="drawer">
+    <div v-if="visible" class="drawer-mask" @click.self="emit('close')">
+      <section class="drawer" role="dialog" aria-label="筛选">
+        <header class="drawer__head">
+          <h2>筛选菜品</h2>
+          <button type="button" class="drawer__close" aria-label="关闭" @click="emit('close')">✕</button>
+        </header>
+
+        <div class="drawer__body">
+          <div class="group">
+            <h3 class="group__title">时段</h3>
+            <div class="chips">
+              <button
+                v-for="opt in MEAL_OPTIONS"
+                :key="opt.value"
+                type="button"
+                class="chip"
+                :class="{ 'chip--active': draft.mealTime === opt.value }"
+                @click="draft.mealTime = opt.value"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="group">
+            <h3 class="group__title">口味</h3>
+            <div class="chips">
+              <button
+                v-for="tag in FLAVOR_TAGS"
+                :key="tag"
+                type="button"
+                class="chip"
+                :class="{ 'chip--active': draft.flavors.includes(tag) }"
+                @click="toggle('flavors', tag)"
+              >
+                {{ tag }}
+              </button>
+            </div>
+          </div>
+
+          <div class="group">
+            <h3 class="group__title">食材</h3>
+            <div class="chips">
+              <button
+                v-for="tag in INGREDIENT_TAGS"
+                :key="tag"
+                type="button"
+                class="chip"
+                :class="{ 'chip--active': draft.ingredients.includes(tag) }"
+                @click="toggle('ingredients', tag)"
+              >
+                {{ tag }}
+              </button>
+            </div>
+          </div>
+
+          <div class="group">
+            <h3 class="group__title">菜品分类</h3>
+            <div class="chips">
+              <button
+                v-for="tag in CATEGORY_TAGS"
+                :key="tag"
+                type="button"
+                class="chip"
+                :class="{ 'chip--active': draft.categories.includes(tag) }"
+                @click="toggle('categories', tag)"
+              >
+                {{ tag }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <footer class="drawer__foot">
+          <button type="button" class="btn btn--ghost" @click="reset">重置</button>
+          <button type="button" class="btn btn--primary" @click="apply">确定</button>
+        </footer>
+      </section>
+    </div>
+  </transition>
+</template>
+
+<style scoped>
+.drawer-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(44, 38, 34, 0.4);
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+}
+
+.drawer {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  background: #fff;
+  border-radius: 22px 22px 0 0;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--safe-bottom);
+}
+
+.drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px 6px;
+}
+
+.drawer__head h2 {
+  font-size: 17px;
+}
+
+.drawer__close {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #f7f1ec;
+  color: var(--muted);
+}
+
+.drawer__body {
+  overflow-y: auto;
+  padding: 0 18px 8px;
+}
+
+.group {
+  margin-top: 14px;
+}
+
+.group__title {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.drawer__foot {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 10px;
+  padding: 12px 18px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.drawer-enter-active,
+.drawer-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.drawer-enter-active .drawer,
+.drawer-leave-active .drawer {
+  transition: transform 0.25s ease;
+}
+
+.drawer-enter-from,
+.drawer-leave-to {
+  opacity: 0;
+}
+
+.drawer-enter-from .drawer,
+.drawer-leave-to .drawer {
+  transform: translateY(100%);
+}
+</style>

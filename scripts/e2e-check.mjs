@@ -1,0 +1,160 @@
+// 冒烟验收脚本：用 Playwright 驱动 http://127.0.0.1:5180 检查核心流程。
+// 运行：node scripts/e2e-check.mjs（需要能解析 playwright，见 README 说明）
+import { mkdirSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+// 允许通过 PLAYWRIGHT_MODULE 指定 playwright 的绝对入口（本机装在另一个项目的 node_modules 里）。
+const pwEntry = process.env.PLAYWRIGHT_MODULE
+const { chromium } = await import(pwEntry ? pathToFileURL(pwEntry).href : 'playwright')
+
+const BASE = process.env.E2E_BASE || 'http://127.0.0.1:5180'
+const here = dirname(fileURLToPath(import.meta.url))
+const SHOTS = resolve(here, '..', 'shots')
+mkdirSync(SHOTS, { recursive: true })
+
+const results = []
+let failed = 0
+
+function check(name, cond, extra = '') {
+  if (cond) {
+    results.push(`PASS  ${name}`)
+  } else {
+    failed++
+    results.push(`FAIL  ${name}${extra ? ' — ' + extra : ''}`)
+  }
+}
+
+const browser = await chromium.launch({ headless: true })
+const context = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 2,
+  locale: 'zh-CN',
+  timezoneId: 'Asia/Shanghai',
+  isMobile: true,
+  hasTouch: true,
+})
+const page = await context.newPage()
+const consoleErrors = []
+page.on('console', (msg) => {
+  if (msg.type() === 'error') consoleErrors.push(msg.text())
+})
+page.on('pageerror', (err) => consoleErrors.push('pageerror: ' + err.message))
+
+async function shot(name) {
+  await page.screenshot({ path: resolve(SHOTS, name + '.png'), fullPage: false })
+}
+
+// 1. 转盘页加载
+await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+await page.waitForSelector('.wheel-wrap canvas', { timeout: 15000 })
+await page.waitForTimeout(600)
+const candidateText = await page.locator('body').innerText()
+const candidateMatch = candidateText.match(/每次从全部\s*(\d+)\s*道候选中真正随机抽取/)
+check('转盘页展示候选数量文案', Boolean(candidateMatch), candidateText.slice(0, 200))
+const poolCount = candidateMatch ? Number(candidateMatch[1]) : 0
+check('候选池 ≥ 60', poolCount >= 60, `count=${poolCount}`)
+check('底部导航 5 项', (await page.locator('.nav .nav__item').count()) === 5)
+await shot('01-wheel')
+
+// 2. 转一次
+const canvas = page.locator('.wheel-wrap canvas')
+const box = await canvas.boundingBox()
+if (box) {
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+}
+await page.waitForTimeout(3600)
+const resultVisible = await page.locator('.result').first().isVisible().catch(() => false)
+check('点击转盘出现结果', resultVisible)
+if (resultVisible) {
+  const resultText = await page.locator('.result').first().innerText()
+  check('结果包含「就吃这个」', resultText.includes('就吃这个'), resultText.slice(0, 120))
+}
+await shot('02-result')
+
+// 3. 就吃这个 → 写入记录
+const eatBtn = page.getByRole('button', { name: /就吃这个/ })
+if (await eatBtn.count()) {
+  await eatBtn.first().click()
+  await page.waitForTimeout(700)
+}
+await page.goto(BASE + '/#/logs', { waitUntil: 'networkidle' })
+await page.waitForTimeout(800)
+const logsText = await page.locator('body').innerText()
+check('记录页出现转盘写入的记录', /转盘/.test(logsText), logsText.slice(0, 300))
+await shot('03-logs')
+
+// 4. 记录页行内新增（不跳转）
+const urlBefore = page.url()
+const addInput = page.locator('.segment__input').first()
+if (await addInput.count()) {
+  await addInput.fill('测试煎蛋')
+  await addInput.press('Enter')
+  await page.waitForTimeout(600)
+  check('行内新增不跳转', page.url() === urlBefore, page.url())
+  check('行内新增后出现记录', (await page.locator('body').innerText()).includes('测试煎蛋'))
+} else {
+  check('记录页有行内新增输入框', false)
+}
+await shot('04-logs-added')
+
+// 5. 菜谱页
+await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
+await page.waitForTimeout(700)
+const recipesText = await page.locator('body').innerText()
+check('菜谱页空状态提示', /还没|暂无/.test(recipesText) || (await page.locator('.recipe').count()) > 0)
+await shot('05-recipes')
+
+// 6. 食材页 → 收藏菜谱
+await page.goto(BASE + '/#/ingredients', { waitUntil: 'networkidle' })
+await page.waitForTimeout(700)
+const ingredientsText = await page.locator('body').innerText()
+check('食材页有 5 大食材分组', ['肉禽水产', '蔬菜菌菇', '蛋奶豆', '主食', '水果'].every((g) => ingredientsText.includes(g)))
+const firstChip = page.locator('.ingredient-chip').first()
+if (await firstChip.count()) {
+  await firstChip.click()
+  await page.waitForTimeout(500)
+  const hasRec = await page.locator('.result-card, .rec-card').count()
+  check('选中食材后出现推荐', hasRec > 0, `cards=${hasRec}`)
+  await shot('06-ingredients')
+}
+
+// 7. 候选池：加菜 + 预设不可删
+await page.goto(BASE + '/#/pool', { waitUntil: 'networkidle' })
+await page.waitForTimeout(700)
+const poolText = await page.locator('body').innerText()
+check('候选池列出预设菜品', poolText.includes('预设'))
+check('预设菜品标注不可删', poolText.includes('预设不可删'))
+await shot('07-pool')
+
+// 8. 我的页
+await page.goto(BASE + '/#/my', { waitUntil: 'networkidle' })
+await page.waitForTimeout(700)
+const myText = await page.locator('body').innerText()
+check('我的页有加菜入口', myText.includes('加一道自己的菜'))
+check('我的页有安装入口', myText.includes('安装到桌面'))
+check('我的页有数据本地声明', /本地/.test(myText))
+await shot('08-my')
+
+// 9. 直接打开子页，返回不退出应用
+const sub = await context.newPage()
+await sub.goto(BASE + '/#/pool', { waitUntil: 'networkidle' })
+await sub.waitForTimeout(700)
+const backBtn = sub.locator('.topbar__back')
+if (await backBtn.count()) {
+  await backBtn.click()
+  await sub.waitForTimeout(500)
+  check('直接打开子页点返回回到 /my', sub.url().endsWith('/#/my'), sub.url())
+} else {
+  check('子页有返回按钮', false)
+}
+await sub.close()
+
+check('无控制台错误', consoleErrors.length === 0, consoleErrors.slice(0, 5).join(' | '))
+
+console.log(results.join('\n'))
+console.log(`\n${results.length - failed}/${results.length} passed`)
+if (consoleErrors.length) console.log('console errors:', consoleErrors.slice(0, 10))
+
+await browser.close()
+process.exit(failed ? 1 : 0)
