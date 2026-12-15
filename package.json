@@ -12,8 +12,10 @@
     "check:data": "node scripts/check-data.mjs",
     "check:dist": "node scripts/check-dist.mjs",
     "check:version": "node scripts/check-version.mjs",
+    "check:pr": "node scripts/check-pr.mjs",
+    "pr-url": "node scripts/pr-url.mjs",
     "shots": "node scripts/shots.mjs",
-    "verify": "npm run build && npm run check:palette && npm run check:data && npm run check:dist && npm run check:version && npm run e2e"
+    "verify": "npm run build && npm run check:palette && npm run check:data && npm run check:dist && npm run check:version && npm run check:pr && npm run e2e"
   },
   "dependencies": {
     "idb": "^8.0.3",

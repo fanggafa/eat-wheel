@@ -198,10 +198,10 @@ watch(() => route.query.add, () => void consumeAddQuery())
 
 ## 四、测试
 
-### 4.1 六层验证，`npm run verify` 一把跑完
+### 4.1 七层验证，`npm run verify` 一把跑完
 
 ```powershell
-npm run verify   # = build && check:palette && check:data && check:dist && check:version && e2e
+npm run verify   # = build && check:palette && check:data && check:dist && check:version && check:pr && e2e
 ```
 
 | 层 | 命令 | 覆盖什么 | 耗时 |
@@ -211,6 +211,7 @@ npm run verify   # = build && check:palette && check:data && check:dist && check
 | 菜品数据 | `npm run check:data` | 7 项断言：食材名、标签合法性、餐段码 | <1s |
 | 构建产物 | `npm run check:dist` | 19 项断言：可安装、可离线、可子路径部署 | <1s |
 | 版本一致性 | `npm run check:version` | 5 项：SemVer 合法、tag 不回退、无硬编码、注入生效、文档含打 tag 步骤 | <1s |
+| PR 模板一致 | `npm run check:pr` | 7 项：类型项与 §5.4 前缀一一对应、每项标版本位、板块齐全、无空板块 | <1s |
 | 冒烟 E2E | `npm run e2e` | 22 项：转盘、结果、写记录、行内新增、菜谱、食材（含选中高亮与推荐命中）、候选池、我的、返回、控制台零报错 | ~25s |
 
 **为什么把产物校验单独抽出来**：`npm run build` 成功不等于「能装、能离线」。
@@ -219,11 +220,13 @@ npm run verify   # = build && check:palette && check:data && check:dist && check
 但装到手机上就是错的（图标变形、离线白屏、子路径 404、主屏图标退化成截图）。
 
 **为什么版本号也要断言**：`docs/versioning.md` 定了规则，但规则不会自己执行。
-本项目第一轮就出过这个事故 —— 六次提交里含一次用户可见的配色重做（该升 MINOR），
-`package.json` 却一路停在 `1.0.0`，`git tag` 一个都没有。
-根因是发布流程**漏了打 tag 这一步**，照着文档做自然不会有 tag。
-现在这条由 `check:version` 守着（含「文档里必须有 `git tag -a`」这条断言），
+版本规则由 `check:version` 守着（含「文档里必须有 `git tag -a`」这条断言），
 详见 [versioning §八](versioning.md#八规则靠脚本来守)。
+
+**为什么 PR 模板也要断言**：模板的「类型」区和 §5.4 的分支前缀是两处分头维护的
+分类，两套并存时没人会觉得需要同步，于是会悄悄差几类 ——
+开 PR 时遇到「我这改动没有对应选项」，只能瞎勾一个错的。
+`check:pr` 让「加一种前缀却忘了加模板项」直接变红。
 
 断言逻辑放在 `scripts/check-dist.mjs`（Node 而不是 bash），
 本地 Windows 和 CI 的 Linux 共用同一份，不必维护两套等价脚本。
@@ -316,37 +319,143 @@ if (await firstChip.count()) {           // ← 类名写错了，页面上不�
 `scope` 是页面或模块名（`wheel` / `logs` / `palette` / `docs`…）。
 **正文写「为什么改」**，怎么改让 diff 自己说。版本号规则见 [versioning](versioning.md)。
 
-### 5.3 分支与 PR
-
-**所有改动都走 PR，不直接推 `main`。** 个人项目也一样 —— 不是为了给别人看，
-而是让每次改动都有一次完整 CI 记录、一份符合模板的自查说明、一个可回滚的边界。
-
-标准流程：
+### 5.3 完整流程
 
 ```powershell
-# 1. 从最新 main 开分支。命名：<type>/<简短英文>
+# 1. 从最新 main 开分支
 git switch main
 git pull origin main
-git switch -c feat/weekly-stats
+git switch -c docs/pr-flow
 
-# 2. 改完，提交前自查（见 5.1）
+# 2. 改代码
+
+# 3. 提交前必须验证（任一失败都不要提交）
 npm run verify
 
-# 3. 推送分支（输出里 GitHub 会打印一条 .../compare/main...<branch>?expand=1）
-git push -u origin feat/weekly-stats
+# 4. 按文件逐个 add，再提交
+git add docs/conventions.md .github/pull_request_template.md
+git commit -m "docs: 说明改了什么"
+git push -u origin docs/pr-flow
 
-# 4. 打开上面那条 compare 链接开 PR，正文套模板
+# 5. 提 PR，等 CI 变绿后 Squash and merge
 
-# 5. CI 全绿后 Squash and merge，删分支
-git switch main && git pull origin main
+# 6. 同步本地、删分支
+git switch main
+git pull origin main
+git branch -d docs/pr-flow
+git remote prune origin
 ```
 
-**合并方式固定用 Squash and merge**：PR 里的多个 WIP 提交压成一个，
-`main` 保持「一个 PR = 一个提交 = 一次可回滚的单位」。
-合并时的提交信息按 5.2 格式手写，GitHub 默认的 `Merge pull request #n` 要改掉。
+> ⚠️ **不要 `git add -A`。** 按文件名逐个 add。
+>
+> 本项目踩过：提交信息草稿 `.git/COMMIT_MSG_N.txt`、临时脚本
+> `scripts/create-pr.mjs` 都在工作区里出现过，`-A` 会顺手带上。
+> 每次 add 前先 `git status --short` 看一眼，只加你真改过的文件。
 
-**PR 正文必须套 `.github/pull_request_template.md`。** 模板里的自查清单与 5.1 同源，
-写在 PR 里是为了让「这次改动查了什么」留在历史里，而不是只存在于某个终端里。
+`main` 是唯一长期分支。**所有改动都走 PR**，不直接推 `main`
+—— 不是为了给别人看，而是让每次改动都有一次完整 CI 记录、
+一份符合模板的自查说明、一个可回滚的边界。
+
+### 5.4 分支命名
+
+格式：`<类型>/<简短描述>`
+
+- 全小写，单词之间用 `-` 连接
+- **只用 ASCII**：不用中文、空格、下划线、大写字母
+- 描述 2~4 个词，能认出做什么即可
+
+```
+docs/pr-flow                  ✓
+fix/ingredient-multiselect    ✓
+feat/weekly-stats             ✓
+Feat/PrFlow                   ✗ 有大写
+feat/pr_flow                  ✗ 有下划线
+feat/分支流程                  ✗ 有中文
+```
+
+| 前缀 | 用于 | 对应提交类型 | 版本位 |
+|---|---|---|---|
+| `feat/` | 新功能 | `feat` | MINOR |
+| `fix/` | 修 bug | `fix` | PATCH |
+| `refactor/` | 重构，行为不变 | `refactor` | PATCH |
+| `perf/` | 性能优化 | `perf` | PATCH |
+| `style/` | 配色、样式，不改逻辑 | `style` | PATCH |
+| `docs/` | 只改文档 | `docs` | PATCH |
+| `test/` | 只改测试与断言脚本 | `test` | PATCH |
+| `chore/` | 工程配置、依赖、脚本、CI | `chore` | PATCH |
+
+前缀由**改动性质**决定，与 PR 模板「类型」区的选择必须一致。
+
+### 5.5 PR 正文用模板，不要另写
+
+`.github/pull_request_template.md` 会在网页新建 PR 时**自动填进正文**
+（5 个板块：改动说明 / 类型 / 影响范围 / 自查清单 / 截图）。
+
+**类型区的 8 个选项与 5.4 的前缀一一对应，每项都标了版本位。**
+选哪一项由分支前缀决定，两者必须一致。
+加一种前缀却忘了加模板项，`npm run check:pr` 会红。
+
+**用链接预填时只预填 `title`，不要带 `&body=`。**
+模板约 400 字，编码进 URL 会占三倍长度，链接涨到 2000+ 字符，
+贴到聊天窗口里没法看还可能被截断；而 GitHub 打开创建页时**本来就会自动填模板**。
+
+```powershell
+node scripts/pr-url.mjs --title "docs: 说明改了什么" --desc "一句话说明"
+```
+
+脚本输出两样东西：**一条 200 字符左右的短链接** + **一段可直接复制的改动说明**。
+点链接 → 模板自动出现 → 把说明贴进「改动说明」节 → 自己勾类型与自查项。
+
+> **交付 PR 必须同时给出这两样。** 只贴链接就交差，说明留在 stderr 里没人看见，
+> 对方只能反过来问你「改动说明呢」。
+
+`--with-body` 留给「必须一条链接带走全部内容」的场合（例如发给别人），平时不用。
+
+> ⚠️ **改模板的 PR 里看不到新模板。** GitHub 只从默认分支 `main` 读模板。
+> 「优化模板」那个 PR 自己的正文仍是旧模板 —— 这不是没改成功，
+> 合进 `main` 之后**下一个** PR 才生效。
+
+> ⚠️ **只放 HTML 注释的板块，成品里是空白的。** 占位提示必须肉眼可见
+> （用 `>` 引用块），`npm run check:pr` 会检查「剥掉注释后没有板块是空的」
+> （「改动说明」除外，它本就由提交者现填）。
+
+### 5.6 CI 状态检查
+
+CI 两个 check 必须全绿：
+
+```
+校验与构建 (20.x)
+校验与构建 (22.x)
+```
+
+单人仓库的分支保护设置（GitHub 不允许自己批自己）：
+
+| 选项 | 设置 |
+|---|---|
+| Require a pull request before merging | ✅ 开 |
+| Require approvals | ❌ **关**（或设为 0） |
+| Require status checks to pass | ✅ 开（选两个 `校验与构建`） |
+| Require branches to be up to date | ✅ 开 |
+
+### 5.7 合并后自动发生什么
+
+| 触发 | 结果 |
+|---|---|
+| 合并进 `main` | `CI` 再跑一遍 |
+| 合并进 `main` | `Deploy to GitHub Pages` 自动部署，约 1 分钟后线上更新 |
+
+**合并方式固定 Squash and merge**：一个 PR 在 `main` 上留下**一个**提交，
+标题即 PR 标题。所以 PR 标题必须符合 5.2 的格式，
+GitHub 默认的 `Merge pull request #n from ...` 要改掉。
+
+### 5.8 常见情况
+
+| 情况 | 处理 |
+|---|---|
+| CI 失败但本地能过 | 看 Actions 具体哪步失败；常见是忘记 `git add` 新文件 |
+| 想改已推送的 PR | 在分支上继续提交并 push，PR 自动更新 |
+| PR 有冲突 | 本地 `git pull origin main` 解决后 push |
+| Merge 按钮灰、提示 `Review required` | Settings → Branches 取消 Require approvals |
 
 ## 六、文档同步要求
 

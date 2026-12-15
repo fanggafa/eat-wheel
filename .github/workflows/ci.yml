@@ -60,6 +60,11 @@ jobs:
       - name: 版本一致性
         run: npm run check:version
 
+      # PR 模板的「类型」区必须与 conventions §5.4 的分支前缀一一对应。
+      # 两处分头维护的分类容易悄悄差几类，所以同样用脚本守着。
+      - name: PR 模板一致性
+        run: npm run check:pr
+
       # E2E 不进 CI：它需要先起 dev server，在 Actions 里稳定性不值得付出。
       # 定位是「本地提交前自查」，见 docs/conventions.md §4.3
 
