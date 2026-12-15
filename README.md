@@ -31,9 +31,11 @@ npm run dev          # http://127.0.0.1:5180
 | `npm run check:data` | 校验菜品 / 做法 / 食材数据（67 道菜、101 条做法） |
 | `npm run check:dist` | 校验构建产物能否安装、离线、子路径部署 |
 | `npm run check:version` | 版本号与 tag 一致性（防版本号漏升） |
+| `npm run check:pr` | PR 模板类型项与分支前缀一一对应（防两套分类走偏） |
 | `npm run e2e` | Playwright 冒烟验收（22 项检查，需开发服务器已启动） |
 | `npm run shots` | 出截图到 `shots/` 供人工核对（不做断言） |
-| `npm run verify` | build + palette + data + dist + version + e2e 串起来跑一遍 |
+| `npm run pr-url` | 生成预填标题的 compare 链接 + 可复制的改动说明 |
+| `npm run verify` | build + palette + data + dist + version + pr + e2e 串起来跑一遍 |
 
 环境要求：Node.js ≥ 18（推荐 20+）。
 
@@ -95,7 +97,7 @@ npm run dev          # http://127.0.0.1:5180
 ```
 eat-wheel/
 ├── .github/
-│   ├── workflows/ci.yml        # push/PR：配色 + 数据 + 构建 + 产物断言（含 dist 校验）
+│   ├── workflows/ci.yml        # push/PR：配色 + 数据 + 产物 + 版本 + 模板 + 构建七步断言
 │   ├── workflows/deploy-pages.yml  # push main：自动部署 GitHub Pages
 │   ├── pull_request_template.md
 │   └── ISSUE_TEMPLATE/         # bug_report.md / dish_data.md

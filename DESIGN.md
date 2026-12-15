@@ -73,10 +73,10 @@
 - `vite.config.ts` 设 `base: './'`，配合 hash 路由，适配任意静态托管路径，无需服务端 rewrite。
 - 路径别名 `@` → `src/`。
 - `npm run build` = `vue-tsc --noEmit && vite build`，必须通过且零类型错误。
-- 验收命令共六条：`npm run check:palette`（配色对比度）、`npm run check:data`（菜品数据）、
+- 验收命令共七条：`npm run check:palette`（配色对比度）、`npm run check:data`（菜品数据）、
   `npm run check:dist`（构建产物可安装 / 可离线 / 可子路径部署）、`npm run check:version`
-  （版本号与 tag 一致）、`npm run e2e`（冒烟）、`npm run build`；
-  `npm run verify` 把它们串起来一次跑完。
+  （版本号与 tag 一致）、`npm run check:pr`（PR 模板与分支前缀一致）、`npm run e2e`（冒烟）、
+  `npm run build`；`npm run verify` 把它们串起来一次跑完。
 - 代码约定、提交规范与已知的坑见 `docs/conventions.md`，架构与数据流见 `docs/architecture.md`。
 - 启动前必须先 `await initDB()` 再 `app.mount()`。
 - 无 UI 库、无 CSS 框架；全局 CSS 变量 + 组件 `<style scoped>`。
@@ -462,8 +462,9 @@ interface SuggestedRecipe {
 - [ ] `npm run check:data` 全绿（67 道预设菜 / 101 条做法 / 30 种食材，标签与食材名合法）
 - [ ] `npm run check:dist` 全绿（图标齐全、SW 预缓存主资源、`base: './'` 未被改回 `/`）
 - [ ] `npm run check:version` 全绿（版本号合法、未低于最新 tag、无硬编码、已注入产物）
+- [ ] `npm run check:pr` 全绿（模板类型项与分支前缀一一对应、无空板块）
 - [ ] `npm run e2e` 22 项冒烟全过（需开发服务器已启动）
-- [ ] `npm run verify` 一条命令串完上面六步
+- [ ] `npm run verify` 一条命令串完上面七步
 - [ ] 用户可见的改动已升 `package.json` 版本号并打 `vX.Y.Z` 附注标签
 - [ ] 转盘连续旋转结果来自完整候选池，不是固定子集
 - [ ] 晚上抽到早餐专属菜时，餐段按钮只有早餐且有提示

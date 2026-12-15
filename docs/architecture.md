@@ -318,6 +318,8 @@ eat-wheel/
 │   ├── check-data.mjs          菜品 / 做法 / 食材数据校验
 │   ├── check-dist.mjs          构建产物校验（可安装 / 可离线 / 可子路径部署）
 │   ├── check-version.mjs       版本号与 tag 一致性校验
+│   ├── check-pr.mjs            PR 模板类型项与分支前缀一致性校验
+│   ├── pr-url.mjs              生成预填标题的 compare 链接 + 改动说明
 │   ├── shots.mjs               截图脚本（人工核对视觉用，输出到 shots/）
 │   └── e2e-check.mjs           Playwright 冒烟验收（22 项）
 ├── src/
