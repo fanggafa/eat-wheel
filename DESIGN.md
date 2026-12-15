@@ -73,6 +73,9 @@
 - `vite.config.ts` 设 `base: './'`，配合 hash 路由，适配任意静态托管路径，无需服务端 rewrite。
 - 路径别名 `@` → `src/`。
 - `npm run build` = `vue-tsc --noEmit && vite build`，必须通过且零类型错误。
+- 验收命令共四条：`npm run check:palette`（配色对比度）、`npm run check:data`（菜品数据）、
+  `npm run e2e`（冒烟）、`npm run build`；`npm run verify` 把它们串起来一次跑完。
+- 代码约定、提交规范与已知的坑见 `docs/conventions.md`，架构与数据流见 `docs/architecture.md`。
 - 启动前必须先 `await initDB()` 再 `app.mount()`。
 - 无 UI 库、无 CSS 框架；全局 CSS 变量 + 组件 `<style scoped>`。
 - 移动端优先，适配 375–430px 宽；底部安全区用 `env(safe-area-inset-bottom)`。
@@ -376,7 +379,7 @@ interface SuggestedRecipe {
 
 ## 7. PWA 规格
 
-**manifest**：名称「今天吃什么」，`display: standalone`，`orientation: portrait`，`theme_color: #ff6b35`，`background_color: #fff8f0`，`start_url: './'`，图标 192/512 + maskable 各一。
+**manifest**：名称「今天吃什么」，`display: standalone`，`orientation: portrait`，`theme_color: #f9b9c8`，`background_color: #fff9f5`，`start_url: './'`，图标 192/512 + maskable 各一。
 
 **Workbox**
 
@@ -404,27 +407,46 @@ interface SuggestedRecipe {
 **设计 token**（`:root` CSS 变量）
 
 ```
---primary: #ff6b35        主色
---primary-dark: #e8551f
---primary-soft: #fff0e8
---bg: #fff8f0             页面底色（暖奶油）
+--primary: #c93e60         主色（树莓玫红）
+--primary-dark: #a02c48
+--primary-soft: #ffe8ee
+--bg: #fff9f5              页面底色（奶油底）
 --card: #ffffff
---text: #2c2622
---muted: #8d837c
---border: #f1e7de
---shadow: 0 6px 22px rgba(180,90,40,.10)
+--nav: #fffdfb
+--fill: #fdf1f4            浅填充（chip / tag 底色）
+--text: #3a2f33
+--muted: #7a6b72           说明文字
+--ink-soft: #5c4b52        chip / tag / 步骤正文
+--border: #f6e7ea
+--danger: #c0392f
+--shadow: 0 6px 22px rgba(201,62,96,.10)
 --radius: 16px
 --nav-height: 58px
 --safe-bottom: env(safe-area-inset-bottom, 0px)
+
+/* 六色马卡龙：浅糖果底 + 同族深墨字，成对使用 */
+--candy-berry: #f9b9c8   --candy-berry-ink: #8e2f46
+--candy-peach: #ffd3b6   --candy-peach-ink: #8f411b
+--candy-lemon: #ffeaa7   --candy-lemon-ink: #82600f
+--candy-mint:  #b8e6ce   --candy-mint-ink:  #276341
+--candy-sky:   #c3e0f7   --candy-sky-ink:   #2a5f8f
+--candy-taro:  #dcd0f5   --candy-taro-ink:  #5f4b93
 ```
 
 **约定**
 
-- 强调色只用暖橙，避免多彩渐变。
-- 卡片白底、16px 圆角、轻阴影；按钮圆角 12px，点击缩放反馈。
+- 主色为树莓玫红（`--primary`）；大面积色块一律用马卡龙浅糖果底 + 同族深墨字，
+  **不使用白字压浅底**（对比度会掉到 2:1 左右）。
+- 页面底是 `--bg` 奶油色 + 三团极淡糖霜径向渐变（透明度 ≤ .35），避免大面积死白。
+- 卡片白底、16px 圆角、轻阴影（阴影带主色而不是灰黑）；按钮圆角 12px，点击缩放反馈。
+  主按钮用「树莓 → 蜜桃」浅色渐变配深墨字。
+- 转盘六个扇区循环使用六色马卡龙，相邻扇区刻意不同族；扇区之间用白色细线分隔；
+  中心 GO 按钮白底 + 树莓描边，指针深莓色 + 白描边。
+- **所有颜色必须写进 `:root` CSS 变量，组件里不许出现硬编码色值**；
+  配色改动的验收命令是 `npm run check:palette`（WCAG AA 对比度断言，见 `scripts/check-palette.mjs`）。
 - 菜品视觉统一用 emoji：对菜名做字符哈希后从一个食物 emoji 数组中取模，保证同一道菜图标稳定，不引入图片资源。
 - 底部导航用 emoji + 文字，不要换成线性 SVG 图标（视觉方案已定）。
-- 不追求复杂动效，唯一显著动画是转盘旋转。
+- 不追求复杂动效，唯一显著动画是转盘旋转；并提供 `prefers-reduced-motion` 降级。
 - 字体栈：`-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif`。
 
 ---
@@ -434,6 +456,10 @@ interface SuggestedRecipe {
 完成开发后逐项自查：
 
 - [ ] `npm run build` 通过，`vue-tsc` 零错误
+- [ ] `npm run check:palette` 全绿（20 对颜色 ≥ WCAG AA）
+- [ ] `npm run check:data` 全绿（67 道预设菜 / 101 条做法 / 30 种食材，标签与食材名合法）
+- [ ] `npm run e2e` 17 项冒烟全过（需开发服务器已启动）
+- [ ] `npm run verify` 一条命令串完上面四步
 - [ ] 转盘连续旋转结果来自完整候选池，不是固定子集
 - [ ] 晚上抽到早餐专属菜时，餐段按钮只有早餐且有提示
 - [ ] 「就吃这个」写入记录并在记录页可见

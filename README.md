@@ -27,10 +27,20 @@ npm run dev          # http://127.0.0.1:5180
 | `npm run dev` | 开发服务器（Vite 默认端口，本机用 5180） |
 | `npm run build` | 类型检查 + 生产构建到 `dist/`（含 Service Worker） |
 | `npm run preview` | 预览构建产物（离线 / PWA 相关行为在这里验证） |
+| `npm run check:palette` | 断言马卡龙配色的 WCAG AA 对比度（20 对颜色） |
+| `npm run check:data` | 校验菜品 / 做法 / 食材数据（67 道菜、101 条做法） |
+| `npm run e2e` | Playwright 冒烟验收（17 项检查，需开发服务器已启动） |
+| `npm run verify` | 上面四步串起来跑一遍 |
 
 环境要求：Node.js ≥ 18（推荐 20+）。
 
 > 开发模式下不注册 Service Worker；**离线、安装、版本更新提示**需要 `npm run build && npm run preview` 后在浏览器里验证。
+
+> `npm run e2e` 需要能解析到 `playwright`。本机没在本项目里装它，用环境变量指向已有副本：
+> ```powershell
+> $env:PLAYWRIGHT_MODULE='C:\...\ops-interview-h5\node_modules\playwright'
+> npm run e2e
+> ```
 
 ---
 
@@ -60,11 +70,20 @@ npm run dev          # http://127.0.0.1:5180
 
 | 文档 | 职责 |
 |---|---|
-| [DESIGN.md](DESIGN.md) | 需求规格、数据规格、功能规格、组件与 PWA 规格、视觉规范、验收清单 |
+| [DESIGN.md](DESIGN.md) | 规格说明书：需求、数据、功能、组件与 PWA、视觉规范、验收清单 |
+| [docs/architecture.md](docs/architecture.md) | 架构与数据流：启动顺序、路由表、DB schema、store、转盘绘制、PWA 层 |
+| [docs/conventions.md](docs/conventions.md) | 编码约定：代码风格、配色与可访问性、路由 query 处理、测试、提交、已知的坑 |
+| [docs/deployment.md](docs/deployment.md) | 部署与 PWA：产物结构、部署目标、Service Worker 更新、离线、图标生成 |
+| [docs/versioning.md](docs/versioning.md) | 版本与发布：版本位规则、何时升版本、DB schema 迁移、`SEED_VERSION` |
+| [docs/dish-authoring.md](docs/dish-authoring.md) | 菜品与做法数据：怎么加菜、怎么加做法、标签规则、计数维护 |
 | 本 README | 快速开始、功能一览、目录结构、关键约定、常见问题 |
 
-**改动前的必读顺序**：要改交互 → DESIGN.md 第 5 章；要改数据 → 第 4 章；
-要改组件 / PWA → 第 6、7 章；要改样式 → 第 8 章；提交前对照第 9 章验收清单。
+**改动前的必读顺序**：要改交互 → [DESIGN.md](DESIGN.md) 第 5 章 +
+[conventions §3](docs/conventions.md)（路由 query 的坑）；
+要改数据 → 第 4 章 + [dish-authoring](docs/dish-authoring.md)；
+要改组件 / PWA → 第 6、7 章 + [deployment](docs/deployment.md)；
+要改样式 → 第 8 章 + [conventions §2](docs/conventions.md)（马卡龙配色的三条铁律）；
+提交前对照第 9 章验收清单，并跑 `npm run verify`。
 
 ---
 
@@ -72,24 +91,32 @@ npm run dev          # http://127.0.0.1:5180
 
 ```
 eat-wheel/
+├── .github/
+│   ├── workflows/ci.yml        # push/PR：配色 + 数据 + 构建 + 产物断言
+│   ├── workflows/deploy-pages.yml  # push main：自动部署 GitHub Pages
+│   ├── pull_request_template.md
+│   └── ISSUE_TEMPLATE/         # bug_report.md / dish_data.md
+├── docs/                       # 详细文档（见上方「文档索引」）
 ├── public/icons/               # PWA 图标（192 / 512 / maskable）与 favicon
 ├── scripts/
-│   ├── generate-icons.py       # 用 Pillow 生成图标（4× 超采样）
+│   ├── generate-icons.py       # 用 Pillow 生成马卡龙图标（4× 超采样）
+│   ├── check-palette.mjs       # 20 对颜色的 WCAG AA 断言
+│   ├── check-data.mjs          # 菜品 / 做法 / 食材数据校验
 │   └── e2e-check.mjs           # Playwright 冒烟验收脚本（17 项检查）
 ├── src/
 │   ├── components/             # WheelCanvas / FilterDrawer / TopBar / BottomNav / InstallPrompt
 │   ├── composables/useInstall.ts  # beforeinstallprompt、iOS 检测、安装状态
 │   ├── db/
 │   │   ├── index.ts            # IndexedDB 封装（dishes / recipes / mealLogs / ingredientRecipes）
-│   │   ├── seed.ts             # 预设菜品数据与版本号
-│   │   └── knowledge.ts        # 本地食材知识库与做法推荐
-│   ├── pages/                  # 转盘 / 食材 / 菜谱 / 记录 / 我的 / 候选池等页面
-│   ├── router/index.ts         # 11 条路由（hash 模式）+ 返回兜底
+│   │   ├── seed.ts             # 67 道预设菜品与 SEED_VERSION
+│   │   └── knowledge.ts        # 30 种食材、101 条本地做法与推荐打分
+│   ├── pages/                  # 转盘 / 食材 / 菜谱 / 记录 / 我的 / 候选池等 8 个页面
+│   ├── router/index.ts         # 11 条路由（hash 模式）+ 兜底
 │   ├── stores/index.ts         # dish / log / recipe / ui 四个 Pinia store
 │   ├── types/index.ts          # 类型与标签常量
-│   ├── utils/                  # 通用工具与本地推荐
+│   ├── utils/                  # common.ts（工具）/ ai.ts（本地推荐，无 AI）
 │   ├── App.vue                 # 布局、更新提示条、Toast、安装提示
-│   ├── main.ts                 # 启动：初始化数据库与安装监听
+│   ├── main.ts                 # 启动：初始化安装监听与数据库
 │   └── style.css               # 设计变量与全局样式
 ├── index.html
 ├── vite.config.ts              # Vite + vite-plugin-pwa（manifest / Workbox）
@@ -112,7 +139,8 @@ eat-wheel/
 | **数据存储** | IndexedDB（`eat-wheel-db`），无账号、无云同步、无后端 |
 | **预设菜品** | 可停用、**不可删除**；版本升级时只刷新预设字段，保留用户的启停状态，不动自建菜品 |
 | **PWA 更新** | 发现新版本时顶部提示「发现新版本」，**由用户点刷新**，不静默更新 |
-| **素材** | 不使用图片上传 / 相机 / 多色渐变，图标由菜名哈希稳定映射为 emoji |
+| **配色** | 马卡龙六色（树莓 / 蜜桃 / 柠檬 / 薄荷 / 海盐 / 香芋），浅糖果底 + 同族深墨字；所有色值走 `:root` 变量，`npm run check:palette` 断言 WCAG AA |
+| **素材** | 不使用图片上传 / 相机；图标由菜名哈希稳定映射为 emoji |
 
 **为什么这样定**：DESIGN.md 里有理由与边界说明。
 

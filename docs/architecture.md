@@ -1,0 +1,335 @@
+# 架构与数据流
+
+> 说明「代码怎么组织、数据从哪来到哪去、每个模块负责什么」。
+> 代码规范见 [conventions](conventions.md)，部署见 [deployment](deployment.md)。
+
+## 一、整体形态
+
+```
+┌─────────────────────────────────────────────┐
+│  浏览器（手机为主，375–430px）                │
+│                                             │
+│  Vue 3 SPA（hash 路由，11 条）                │
+│    ↓ 读写                                    │
+│  Pinia store（4 个，内存缓存）                │
+│    ↓ 读写                                    │
+│  IndexedDB「eat-wheel-db」（唯一的持久层）     │
+│                                             │
+│  Service Worker（离线缓存，用户确认后更新）    │
+└─────────────────────────────────────────────┘
+        ↑ 无后端、无网络请求、无账号
+```
+
+**没有后端。** 静态文件 + 浏览器本地存储就是全部。这也意味着：
+
+| 事实 | 后果 |
+|---|---|
+| 数据在 IndexedDB | 换设备 / 清缓存即丢失，是**预期行为**，不是 bug |
+| 无网络请求 | 断网可用，推荐逻辑全是本地计算 |
+| 无账号 | 不需要登录、不需要同步、没有隐私风险 |
+
+## 二、启动流程
+
+`src/main.ts` 只有 18 行，顺序很重要：
+
+```ts
+async function bootstrap(): Promise<void> {
+  initInstall()      // ① 先注册 beforeinstallprompt 监听
+  await initDB()     // ② 打开 DB 并灌入/刷新预设菜品
+  const app = createApp(App)
+  app.use(createPinia())
+  app.use(router)
+  app.mount('#app')  // ③ DB 就绪后才挂载
+}
+bootstrap()
+```
+
+**为什么 ① 在 ② 之前**：`beforeinstallprompt` 事件可能在应用挂载前就触发，
+晚注册会彻底漏掉，导致「安装到桌面」按钮永远不出现（Chrome 只发一次）。
+
+**为什么 ② 在挂载之前**：页面 `onMounted` 里直接 `await dishStore.load()`，
+如果 DB 还没打开会读到空结果，转盘显示「0 道候选」然后跳回来，闪一下很难看。
+
+## 三、路由表
+
+hash 模式（`createWebHashHistory`），共 **11 条 + 1 条兜底**：
+
+| 路径 | 组件 | `meta.nav` | 说明 |
+|---|---|---|---|
+| `/` | `WheelPage` | ✅ | 转盘 |
+| `/ingredients` | `IngredientsPage` | ✅ | 食材选做法 |
+| `/recipes` | `RecipesPage` | ✅ | 菜谱列表 |
+| `/recipes/new` | `RecipeEditPage` | — | 新建（支持 `?name=xxx` 预填） |
+| `/recipes/:id/edit` | `RecipeEditPage` | — | 编辑 |
+| `/recipes/:id` | `RecipeDetailPage` | — | 详情 |
+| `/logs` | `LogsPage` | ✅ | 记录 |
+| `/logs/add` | `LogAddPage` | — | 独立新增页 |
+| `/logs/:id/edit` | `LogAddPage` | — | 独立编辑页 |
+| `/my` | `MyPage` | ✅ | 我的 |
+| `/pool` | `PoolPage` | — | 候选池（`?add=1` 自动开表单） |
+| `/:pathMatch(.*)*` | → `/` | — | 兜底重定向 |
+
+`meta.nav === true` 的 5 条显示底部导航（对应 5 个 Tab）。
+`meta.fallback` 给子页指定「直接打开时返回哪」，目前只有 `/pool` 用到（`/my`）。
+
+**为什么用 hash 模式**：GitHub Pages / 任意静态托管都不支持服务端 rewrite，
+history 模式刷新子路由必然 404。hash 模式配合 `base: './'`，部署到任何子路径都不用改配置。
+
+**`router-view` 的 key 是 `route.path` 而不是 `fullPath`** —— 原因见
+[conventions §3.1](conventions.md#31-router-view-的-key-用-path不用-fullpath)。
+
+## 四、数据层
+
+### 4.1 DB schema（`eat-wheel-db`，version 1）
+
+| 表 | keyPath | 索引 | 用途 |
+|---|---|---|---|
+| `dishes` | `id` | — | 菜品（预设 + 自建），转盘候选来源 |
+| `recipes` | `id` | `by-createdAt` | 用户菜谱 |
+| `mealLogs` | `id` | `by-dateKey`、`by-loggedAt` | 饮食记录 |
+| `ingredientRecipes` | `ingredientKey` | — | **预留未用**（食材做法是内置知识库，不需要入库） |
+
+`src/db/index.ts` 用 `idb` 的 `openDB` 封装，导出的函数都是裸 CRUD：
+`getAllDishes` / `putDish` / `deleteDish`、`getAllRecipes` / `putRecipe` / `deleteRecipe`、
+`getAllLogs` / `getLogsByDate` / `putLog` / `deleteLog`。
+
+### 4.2 预设菜品种子：带版本号的幂等刷新
+
+`SEED_VERSION`（当前 **2**）+ localStorage key `eat-wheel-seed-version`。
+
+```ts
+async function seedPresets(): Promise<void> {
+  const stored = Number(localStorage.getItem(SEED_KEY) || '0')
+  const expected = buildPresetDishes()
+  const existing = (await db.getAll('dishes')).filter((d) => d.isPreset)
+  const enabledMap = new Map(existing.map((d) => [d.id, d.isEnabled]))
+
+  if (!existing.length) { /* 首次：全量灌入，记版本号 */ }
+  if (stored < SEED_VERSION) {
+    // 覆盖预设字段，但保留用户的 isEnabled
+    // 旧预设中已消失的条目删除；自建菜品不在 presets 内，不受影响
+  }
+}
+```
+
+三条必须保住的语义：
+
+1. **用户的启停状态不能被刷掉** —— 所以先建 `enabledMap`，写入时用它的值覆盖种子里的默认值。
+2. **自建菜品绝不能被删** —— 删除只在 `existing`（`isPreset === true`）范围内进行。
+3. **没升版本号就不做任何写入** —— 否则每次启动都全表重写，白白消耗 IO。
+
+### 4.3 数据规模（写文档 / 改数据时必须同步）
+
+| 数据 | 数量 | 来源 |
+|---|---|---|
+| 预设菜品 | **67** | `src/db/seed.ts` 的 `SEED_TUPLES` |
+| 食材 | **30**（5 组） | `src/db/knowledge.ts` 的 `INGREDIENT_GROUPS` |
+| 本地做法 | **101** | `src/db/knowledge.ts` 的 `RAW` |
+
+`SEED_TUPLES` 用紧凑元组存：`[菜名, 餐段码(b/l/d), 口味, 食材, 分类]`，多值用 `/` 分隔，
+启动时由 `buildPresetDishes()` 展开成 `Dish` 对象。这样 67 条数据只占 ~90 行源码。
+
+## 五、状态层：4 个 Pinia store
+
+`src/stores/index.ts` 全部用 setup 语法（`defineStore('x', () => {...})`）。
+
+| store | 持有 | 关键方法 |
+|---|---|---|
+| `useDishStore` | `dishes`、`loaded` | `load(force)`、`filter(params)`、`create`、`toggle`、`remove` |
+| `useLogStore` | `todayLogs`、`allLogs`、`today` | `loadToday`、`loadAll`、`add`、`update`、`remove` |
+| `useRecipeStore` | `recipes`、`loaded` | `load(force)`、`create`、`save`、`remove`、`findByName` |
+| `useUiStore` | `toast` | `showToast(msg, duration)` |
+
+### 5.1 `filter()` 是唯一的筛选实现
+
+```ts
+function filter(params: Partial<DishFilterParams>): Dish[] {
+  return enabledDishes.value.filter((dish) => {
+    if (mealTime && !dish.mealTimes.includes(mealTime)) return false
+    if (flavors.length && !flavors.some((f) => dish.flavorTags.includes(f))) return false
+    if (ingredients.length && !ingredients.some((i) => dish.ingredientTags.includes(i))) return false
+    if (categories.length && !categories.some((c) => dish.categoryTags.includes(c))) return false
+    return true
+  })
+}
+```
+
+**「同维取或、跨维取与」**：每一维内部用 `.some()`（有一个命中就算），
+维与维之间用 `return false`（必须全部满足）。
+
+> **不要在页面里再写一份筛选逻辑。** 转盘页和候选池页都用这个方法，
+> 两处各写一份必然出现「转盘筛出来的和候选池显示的不一致」这种幽灵 bug。
+
+### 5.2 store 是内存缓存，DB 是真相
+
+`load()` 用 `loaded` 标记避免重复读表；所有写操作都是
+**先写 DB → 再 `load(true)` 强制重读**。不维护「本地数组 + DB」两份状态，
+避免写了一半的不一致。数据量只有几十到几百条，重读的成本可以忽略。
+
+## 六、页面层：8 个页面 + 5 个组件
+
+```
+src/pages/
+├── WheelPage.vue          383 行  转盘
+├── IngredientsPage.vue    501 行  食材选做法
+├── RecipesPage.vue        342 行  菜谱列表
+├── RecipeDetailPage.vue   191 行  菜谱详情
+├── RecipeEditPage.vue     208 行  菜谱新建/编辑（同一组件）
+├── LogsPage.vue           590 行  记录（今日概览 + 时间线 + 历史）
+├── LogAddPage.vue         125 行  独立记一笔（新建/编辑共用）
+├── MyPage.vue             263 行  我的
+└── PoolPage.vue           548 行  候选池管理
+
+src/components/
+├── WheelCanvas.vue        225 行  Canvas 2D 转盘（纯绘制 + 动画）
+├── FilterDrawer.vue       228 行  三维筛选抽屉
+├── TopBar.vue              78 行  返回 + 标题 + 右侧插槽
+├── BottomNav.vue           79 行  5 项底部导航
+└── InstallPrompt.vue       78 行  安装提示条（文档流内，非 fixed）
+```
+
+**新建 / 编辑共用组件、集中在同一文件里** 是刻意的：
+`RecipeEditPage` 靠 `route.params.id` 判断模式，`LogAddPage` 同理。
+两份几乎一样的表单分开维护，一定会漂移。
+
+### 6.1 转盘的三段式数据流
+
+```
+dishStore.filter(filters)   →  candidates（全部已启用候选）
+        ↓ pickRandom
+    chosen（真正被抽中的那一道）
+        ↓ shuffle(其余).slice(0, 11)
+    11 道陪衬
+        ↓ shuffle([chosen, ...rest])
+    wheelDishes（12 格，顺序打乱，chosen 位置随机）
+        ↓ wheelRef.spin(index)
+    Canvas 转到 index 对应扇区
+```
+
+**关键点**：12 格只是「展示」。
+抽取永远在**全部候选**上等概率进行，不是「从 12 格里选」——
+这是规格的硬要求（DESIGN.md §5），也是这个转盘和市面上固定 12 格的转盘的根本区别。
+
+### 6.2 `WheelCanvas` 的绘制要点
+
+| 项 | 实现 |
+|---|---|
+| 半径 | `size * 0.43`，起始角 `-π/2`（12 点方向） |
+| 停位 | `targetRotation = -(index + 0.5) * angle` |
+| 缓动 | `easeOutCubic`，5–7 圈，`2800 + random() * 500` ms |
+| 扇区色 | 6 色马卡龙循环，相邻刻意不同族 |
+| 分割线 | 白色 1.5px 描边 |
+| 文字 | 15/13/11px，`radius - 14` 处右对齐 |
+| 左半边文字倒立 | `cos(mid) < 0` 时 `rotate(π)` + 左对齐（仅静止态） |
+| DPR | 上限 3，避免高分屏撑爆 canvas |
+| 中心 | 白底 GO + 树莓描边 + 深墨字，半径 `radius * 0.2` |
+
+旋转结束的顺序是 `rotation = finalRotation` → `spinning = false` → `draw()` → `emit(...)`，
+**先落值再重绘再通知**，否则会闪一帧到错误角度。
+
+### 6.3 推荐（食材页）的数据流
+
+```
+用户勾选食材（最多若干）
+        ↓
+recommendByIngredients(selected)   ← src/utils/ai.ts
+        ↓
+lookupKnowledge(selected)          ← src/db/knowledge.ts
+        ↓ 按「命中食材数」降序，取前 8
+SuggestedRecipe[]
+```
+
+**`src/utils/ai.ts` 的名字是历史遗留**，里面**没有任何 AI**：
+16 行代码，只是给本地知识库套了层 try/catch 和命名。
+看到这个文件名不要以为项目接了模型 —— 规格明确禁止联网 AI 与 API Key。
+
+### 6.4 记录页的「行内编辑」
+
+`LogsPage` 的时间线里每条记录可以就地改成别的餐段 / 删除，
+每个餐段底部有输入框可以直接新增 —— **全程不跳页**。
+这是 DESIGN.md §5 的明确要求（早期版本跳页体验太差）。
+
+`/logs/add` 和 `/logs/:id/edit` 两条独立路由仍然保留，
+用于「我的」页的快捷入口和直接打开链接的场景。
+
+## 七、样式层
+
+只有两个地方定义样式：
+
+| 位置 | 内容 |
+|---|---|
+| `src/style.css`（383 行） | `:root` 设计变量、reset、共享类（`.card` `.btn` `.tag` `.chip` `.page` `.empty` 等） |
+| 各组件 `<style scoped>` | 组件私有布局 |
+
+没有 CSS 框架，没有预处理器，没有 CSS-in-JS。
+**共享类只能有一个定义处**（`style.css`），页面里不要复制粘贴一份改改
+—— 曾经出现过三个页面各有一份 `.tag` 定义，改配色时漏掉两个。
+
+配色与可访问性约定见 [conventions §2](conventions.md#二配色与可访问性本项目的核心约定)。
+
+## 八、PWA 层
+
+`vite-plugin-pwa` + Workbox，配置在 `vite.config.ts`。
+
+| 项 | 值 | 理由 |
+|---|---|---|
+| `registerType` | `prompt` | **不静默更新**，规格要求由用户点刷新 |
+| `skipWaiting` / `clientsClaim` | 均 `false` | 同上，配合 prompt 模式 |
+| `navigateFallback` | `index.html` | SPA 兜底 |
+| `globPatterns` | `js css html svg png ico woff2` | 预缓存 34 个条目，约 314 KiB |
+| 运行时缓存 | `request.destination === 'image'` → `StaleWhileRevalidate`（80 条 / 30 天） | 图片走运行时，不进预缓存 |
+| `devOptions.enabled` | `false` | 开发模式不注册 SW |
+
+`App.vue` 用 `useRegisterSW()` 拿到 `needRefresh`，顶部弹「发现新版本 → 立即刷新 / 稍后」。
+
+**这三个值互相咬合，改一个必须检查另两个**：`registerType: 'prompt'` 配
+`skipWaiting: true` 会导致「提示还没弹出来，页面已经自己换了」。
+细节见 [deployment](deployment.md)。
+
+## 九、类型层
+
+`src/types/index.ts`（68 行）是唯一的类型来源：
+
+```ts
+type MealTime = 'breakfast' | 'lunch' | 'dinner' | 'snack'
+
+interface Dish      { id, name, mealTimes, flavorTags, ingredientTags, categoryTags, isPreset, isEnabled, createdAt }
+interface Recipe    { id, dishName, videoUrl, steps, ingredients, flavorTags, mealTimes, createdAt }
+interface MealLog   { id, dishName, mealTime, imageBlob: null, source: 'wheel' | 'manual', loggedAt, dateKey }
+interface WheelFilters { mealTime, flavors, ingredients, categories }
+```
+
+`imageBlob` 恒为 `null` —— 这是**刻意保留的字段**，与规格「不允许图片上传」呼应：
+类型上留了位置，实现上永远不填，任何人想加图片功能时都会先看到它并读到这条注释。
+
+三个标签常量 `FLAVOR_TAGS` / `INGREDIENT_TAGS` / `CATEGORY_TAGS` 用 `as const`，
+UI 里的可选按钮从这个数组渲染，**不要另写一份字符串数组**。
+
+## 十、目录速查
+
+```
+eat-wheel/
+├── .github/                    CI、PR 模板、Issue 模板
+├── docs/                       本目录：约定 / 架构 / 部署 / 版本 / 菜品
+├── public/icons/               PWA 图标（192 / 512 / maskable）+ favicon.svg
+├── scripts/
+│   ├── generate-icons.py       马卡龙图标生成（Pillow，4× 超采样）
+│   ├── check-palette.mjs       20 对颜色的 WCAG AA 断言
+│   └── e2e-check.mjs           Playwright 冒烟验收（17 项）
+├── src/
+│   ├── components/             5 个共享组件
+│   ├── composables/useInstall.ts   安装状态（单例，模块级 ref）
+│   ├── db/                     index.ts / seed.ts / knowledge.ts
+│   ├── pages/                  8 个页面
+│   ├── router/index.ts         11 条路由 + 兜底
+│   ├── stores/index.ts         4 个 Pinia store
+│   ├── types/index.ts          类型与标签常量
+│   ├── utils/                  common.ts（工具）/ ai.ts（本地推荐的皮）
+│   ├── App.vue                 布局、更新提示、Toast、安装提示
+│   ├── main.ts                 启动
+│   └── style.css               设计变量 + 共享类
+├── index.html
+├── vite.config.ts              Vite + PWA
+├── tsconfig.json
+└── package.json
+```

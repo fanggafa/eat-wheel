@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# 同一分支的新推送取消旧的进行中任务，避免排队浪费
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: 校验与构建
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20.x, 22.x]
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 安装 Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      # 配色断言放在构建前后都行，它不依赖产物；放前面能更快拿到反馈
+      - name: 配色对比度（WCAG AA）
+        run: npm run check:palette
+
+      - name: 菜品数据校验
+        run: npm run check:data
+
+      - name: 类型检查与生产构建
+        run: npm run build
+
+      # 产物完整性：这些文件缺任何一个，PWA 就不是「能装 + 能离线」
+      - name: 校验构建产物
+        run: |
+          set -e
+          test -f dist/index.html                  || { echo "缺少 index.html"; exit 1; }
+          test -f dist/sw.js                       || { echo "缺少 sw.js（PWA 未生效）"; exit 1; }
+          test -f dist/manifest.webmanifest         || { echo "缺少 PWA manifest"; exit 1; }
+          test -f dist/icons/icon-192.png          || { echo "缺少 192 图标"; exit 1; }
+          test -f dist/icons/icon-512.png          || { echo "缺少 512 图标"; exit 1; }
+          # maskable 图标缺了，Android 会用圆角裁切普通图标，指针会被切掉
+          test -f dist/icons/maskable-512.png      || { echo "缺少 maskable 图标"; exit 1; }
+          # iOS「添加到主屏幕」只认 apple-touch-icon，缺了桌面图标会退化成页面截图
+          grep -q 'apple-touch-icon' dist/index.html \
+            || { echo "index.html 未引用 apple-touch-icon（iOS 主屏图标会退化）"; exit 1; }
+          ls dist/assets/*.js  >/dev/null 2>&1     || { echo "缺少 JS 产物"; exit 1; }
+          ls dist/assets/*.css >/dev/null 2>&1     || { echo "缺少 CSS 产物"; exit 1; }
+          # 预缓存里必须有主 JS/CSS，否则离线打开是白屏
+          grep -q 'assets/index-' dist/sw.js       || { echo "sw.js 未预缓存主资源（离线白屏）"; exit 1; }
+          # 图标进了 manifest 就必须真在 dist 里，路径写错会让安装失败
+          node -e '
+            const fs = require("fs");
+            const m = JSON.parse(fs.readFileSync("dist/manifest.webmanifest", "utf8"));
+            if (!m.icons || !m.icons.length) { console.error("manifest 没有 icons"); process.exit(1); }
+            for (const icon of m.icons) {
+              const p = "dist/" + icon.src.replace(/^\.?\//, "");
+              if (!fs.existsSync(p)) { console.error("manifest 引用了不存在的图标：" + p); process.exit(1); }
+            }
+            console.log("✓ manifest 的 " + m.icons.length + " 个图标都存在");
+          '
+          echo "✓ 构建产物完整"
+
+      # E2E 不进 CI：它需要先起 dev server，在 Actions 里稳定性不值得付出。
+      # 定位是「本地提交前自查」，见 docs/conventions.md §4.3
+
+      - name: 上传构建产物
+        if: matrix.node-version == '22.x'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 7
