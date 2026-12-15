@@ -117,7 +117,13 @@ export const useLogStore = defineStore('logs', () => {
     await loadAll()
   }
 
-  return { todayLogs, allLogs, today, loadToday, loadAll, add, update, remove }
+  async function clearAll(): Promise<void> {
+    await db.clearLogs()
+    await loadToday()
+    await loadAll()
+  }
+
+  return { todayLogs, allLogs, today, loadToday, loadAll, add, update, remove, clearAll }
 })
 
 export const useRecipeStore = defineStore('recipes', () => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import WheelCanvas from '@/components/WheelCanvas.vue'
 import FilterDrawer from '@/components/FilterDrawer.vue'
@@ -12,6 +12,9 @@ const dishStore = useDishStore()
 const logStore = useLogStore()
 const recipeStore = useRecipeStore()
 const ui = useUiStore()
+
+// 构建期常量，与「我的」页用的是同一个值（vite.config.ts 的 define 注入）。
+const version = __APP_VERSION__
 
 const wheelRef = ref<InstanceType<typeof WheelCanvas> | null>(null)
 const filters = ref<WheelFilters>({ mealTime: '', flavors: [], ingredients: [], categories: [] })
@@ -48,12 +51,26 @@ const mealHint = computed(() => {
 })
 
 function resize(): void {
-  // 先按宽度算（留 56px 给左右呼吸），再用上限封顶。
-  // 早先 cap 是 320，在 390 宽的机型上白留了 14px，
-  // 且没有考虑竖向：小屏机型转盘会顶到筛选条。
+  /*
+   * 转盘直径 = min(可用宽度, 可用高度)，两个方向都要算。
+   *
+   * 早先是 byHeight = innerHeight * 0.46 这种拍脑袋的比例，问题是它跟真实
+   * 剩余空间无关：标题 78 + 筛选条 44 + 提示 18 + 导航 58 加起来已经吃掉
+   * 快 200px，0.46 的比例再乘上去就顶穿了可视区（图一的溢出）。
+   *
+   * 现在改成从整屏里逐项扣掉固定开销，剩下的才是转盘能用的高度：
+   *   CHROME = 导航 + 页面上下内边距 + 标题 + 筛选条 + 候选提示 + 转盘提示
+   * 这样换机型、改字号、增删一行文案都不用重新调魔数。
+   *
+   * 出结果之后还要额外让位给「再转一次」按钮和结果卡片（约 320px），
+   * 否则结果卡一定被推到屏幕外 —— 转盘缩小一点，整组东西才装得进一屏。
+   */
+  const CHROME = 58 + 32 + 78 + 44 + 26 + 24 // ≈ 262px
+  const RESULT_BLOCK = 336 // 再转一次 42 + 结果卡 ~263 + 间距
+  const reserved = CHROME + (resultDish.value ? RESULT_BLOCK : 0)
   const byWidth = window.innerWidth - 56
-  const byHeight = window.innerHeight * 0.46
-  size.value = Math.round(Math.min(360, Math.max(232, Math.min(byWidth, byHeight))))
+  const byHeight = window.innerHeight - reserved
+  size.value = Math.round(Math.min(360, Math.max(200, Math.min(byWidth, byHeight))))
 }
 
 function defaultMeal(dish: Dish): MealTime {
@@ -136,6 +153,12 @@ onMounted(async () => {
   await dishStore.load()
 })
 
+// 出/清结果都会改变可用高度（结果卡占了位置），转盘要跟着重算直径，
+// 否则第一次转动之后整页就多出一截滚动。
+watch(resultDish, () => {
+  void nextTick(resize)
+})
+
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resize)
 })
@@ -144,11 +167,17 @@ onBeforeUnmount(() => {
 <template>
   <div class="page wheel-page">
     <header class="hero">
-      <div>
-        <h1 class="hero__title">今天吃什么</h1>
+      <div class="hero__main">
+        <h1 class="hero__title">
+          <img class="hero__logo" src="/icons/favicon.svg" alt="" width="26" height="26" />
+          <span>今天吃什么</span>
+        </h1>
         <p class="hero__sub">转一下，交给运气决定</p>
       </div>
-      <router-link to="/pool?add=1" class="btn btn--soft btn--sm">＋ 加菜</router-link>
+      <div class="hero__side">
+        <span class="hero__version">v{{ version }}</span>
+        <router-link to="/pool?add=1" class="btn btn--soft btn--sm">＋ 添加菜品</router-link>
+      </div>
     </header>
 
     <button type="button" class="filter-bar" @click="drawerVisible = true">
@@ -254,15 +283,54 @@ onBeforeUnmount(() => {
   padding: 6px 2px 14px;
 }
 
+.hero__main {
+  min-width: 0;
+}
+
 .hero__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 24px;
   font-weight: 800;
   letter-spacing: 0.5px;
-  /* 标题用树莓渐变文字，是整页唯一一处「彩色字」，作为视觉锚点 */
+}
+
+/* 标题文字单独包一层：渐变文字靠 background-clip，
+   如果外层还放着 <img>，图标也会被裁成透明。 */
+.hero__title span {
   background: linear-gradient(120deg, #c93e60 0%, #e0805f 60%, #c9a13f 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+
+.hero__logo {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  /* 图标自带粉色圆角底，加深一点点阴影才不会被浅色页面背景吃掉边缘 */
+  box-shadow: 0 2px 8px rgba(201, 62, 96, 0.22);
+}
+
+.hero__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.hero__version {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+  border-radius: 999px;
+  padding: 1px 8px;
+  opacity: 0.9;
 }
 
 .hero__sub {

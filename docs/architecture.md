@@ -9,7 +9,7 @@
 ┌─────────────────────────────────────────────┐
 │  浏览器（手机为主，375–430px）                │
 │                                             │
-│  Vue 3 SPA（hash 路由，11 条）                │
+│  Vue 3 SPA（hash 路由，12 条）                  │
 │    ↓ 读写                                    │
 │  Pinia store（4 个，内存缓存）                │
 │    ↓ 读写                                    │
@@ -52,7 +52,7 @@ bootstrap()
 
 ## 三、路由表
 
-hash 模式（`createWebHashHistory`），共 **11 条 + 1 条兜底**：
+hash 模式（`createWebHashHistory`），共 **12 条 + 1 条兜底**：
 
 | 路径 | 组件 | `meta.nav` | 说明 |
 |---|---|---|---|
@@ -67,10 +67,11 @@ hash 模式（`createWebHashHistory`），共 **11 条 + 1 条兜底**：
 | `/logs/:id/edit` | `LogAddPage` | — | 独立编辑页 |
 | `/my` | `MyPage` | ✅ | 我的 |
 | `/pool` | `PoolPage` | — | 候选池（`?add=1` 自动开表单） |
+| `/settings` | `SettingsPage` | — | 设置（安装、数据、关于） |
 | `/:pathMatch(.*)*` | → `/` | — | 兜底重定向 |
 
 `meta.nav === true` 的 5 条显示底部导航（对应 5 个 Tab）。
-`meta.fallback` 给子页指定「直接打开时返回哪」，目前只有 `/pool` 用到（`/my`）。
+`meta.fallback` 给子页指定「直接打开时返回哪」，目前 `/pool` 和 `/settings` 用到（都回 `/my`）。
 
 **为什么用 hash 模式**：GitHub Pages / 任意静态托管都不支持服务端 rewrite，
 history 模式刷新子路由必然 404。hash 模式配合 `base: './'`，部署到任何子路径都不用改配置。
@@ -321,13 +322,13 @@ what-to-eat/
 │   ├── check-pr.mjs            PR 模板类型项与分支前缀一致性校验
 │   ├── pr-url.mjs              生成预填标题的 compare 链接 + 改动说明
 │   ├── shots.mjs               截图脚本（人工核对视觉用，输出到 shots/）
-│   └── e2e-check.mjs           Playwright 冒烟验收（22 项）
+│   └── e2e-check.mjs           Playwright 冒烟验收（31 项）
 ├── src/
 │   ├── components/             5 个共享组件
 │   ├── composables/useInstall.ts   安装状态（单例，模块级 ref）
 │   ├── db/                     index.ts / seed.ts / knowledge.ts
 │   ├── pages/                  8 个页面
-│   ├── router/index.ts         11 条路由 + 兜底
+│   ├── router/index.ts         12 条路由 + 兜底
 │   ├── stores/index.ts         4 个 Pinia store
 │   ├── types/index.ts          类型与标签常量
 │   ├── utils/                  common.ts（工具）/ ai.ts（本地推荐的皮）
