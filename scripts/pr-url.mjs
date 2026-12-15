@@ -29,7 +29,7 @@ import { execSync } from 'node:child_process'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const TEMPLATE = resolve(ROOT, '.github/pull_request_template.md')
-const REPO = 'https://github.com/fanggafa/eat-wheel'
+const REPO = 'https://github.com/fanggafa/what-to-eat'
 
 const argv = process.argv.slice(2)
 function arg(name) {

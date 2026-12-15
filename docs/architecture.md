@@ -308,7 +308,7 @@ UI 里的可选按钮从这个数组渲染，**不要另写一份字符串数组
 ## 十、目录速查
 
 ```
-eat-wheel/
+what-to-eat/
 ├── .github/                    CI、PR 模板、Issue 模板
 ├── docs/                       本目录：约定 / 架构 / 部署 / 版本 / 菜品
 ├── public/icons/               PWA 图标（192 / 512 / maskable）+ favicon.svg

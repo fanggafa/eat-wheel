@@ -519,3 +519,30 @@ if (!spinning.value && Math.cos(mid) < 0) {
 
 `vite.config.ts` 用 `base: './'`，配合 hash 路由，可以部署到任意子路径
 （GitHub Pages 的 `/<repo>/` 也不用改配置）。改成 `'/'` 会让子路径部署全线 404。
+
+### 7.7 改名能改到哪一层
+
+仓库名从 `eat-wheel` 改成了 `what-to-eat`，同时保留了界面中文名「今天吃什么」。
+**可改与不可改有一条硬边界**：
+
+| 名称 | 能改吗 | 为什么 |
+|---|---|---|
+| GitHub 仓库名 | ✅ | GitHub 会自动重定向旧地址；改完只需 `git remote set-url` |
+| `package.json` `name` | ✅ | 不参与构建产物 |
+| README / 文档里的目录树根名 | ✅ | 纯展示 |
+| 界面显示名（`vite.config.ts` 的 `name` / `index.html` 的 `<title>`） | ✅ | 用户可见，但改了要发版 |
+| **`eat-wheel-db`（IndexedDB 名）** | ❌ **绝对不能** | 一改，用户已有的菜品、菜谱、记录全部读不到，等于清库 |
+| **`eat-wheel-seed-version`（localStorage 键）** | ❌ **绝对不能** | 一改，种子刷新机制失效，老用户看不到新预设菜 |
+| Service Worker `cacheName` | ⚠️ 别动 | 改了不会崩，但会留下孤儿缓存 |
+
+**判断标准：这个名字有没有被写进用户浏览器的持久化数据里。** 有就冻结。
+
+改名后必须同步的地方（本次实际清单）：
+
+1. `git remote set-url origin <新地址>`，然后 `git fetch` 验证连通
+2. 代码里硬编码的仓库 URL（本项目只有 `scripts/pr-url.mjs` 的 `REPO` 常量）
+3. 文档里的部署地址（子路径 = 仓库名）
+4. 目录树根名（`README.md` §目录结构、`docs/architecture.md` §十）
+
+> ⚠️ **改名不影响已部署站点的 URL 前缀。** GitHub Pages 的子路径跟着仓库名走，
+> 所以改名前部署过的站点会换地址，已安装的 PWA 需要重新安装。

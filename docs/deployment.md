@@ -77,14 +77,25 @@ push → main
   → npm run build
   → 产物完整性断言（index.html / sw.js / manifest / 三个图标）
   → touch dist/.nojekyll      防止 Jekyll 吞掉下划线开头的文件
-  → actions/configure-pages   首次运行自动启用 Pages（enablement: true）
+  → actions/configure-pages   读取 Pages 站点配置
   → actions/deploy-pages
 ```
 
-**已配好的前提**：仓库 Settings → Pages → Source 选 `GitHub Actions`。
-工作流里用了 `enablement: true`，所以即使没手动开也能自举，但第一次仍建议去页面确认。
+**前提：仓库必须先手动开启一次 Pages。** Settings → Pages → Source 选 `GitHub Actions`。
 
-部署地址形如 `https://fanggafa.github.io/eat-wheel/`。
+> ⚠️ **`enablement: true` 自举并不可靠。** 本仓库实测失败 4 次，报：
+>
+> ```
+> Get Pages site failed. Error: Not Found
+> Create Pages site failed. Error: Resource not accessible by integration
+> ```
+>
+> workflow 的 `GITHUB_TOKEN` 即使声明了 `pages: write`，也**没有创建 Pages 站点的权限**
+> —— 这一步只能用有 `Administration` 权限的个人凭据在 Settings 里点，
+> 或调用 `POST /repos/{owner}/{repo}/pages` 且 PAT 带 Pages 写权限。
+> 开启之后，后续 push 就能正常自动部署，不再需要人工介入。
+
+部署地址形如 `https://fanggafa.github.io/what-to-eat/`（子路径 = 仓库名）。
 
 ## 三、Service Worker 的更新策略（本项目最容易踩的地方）
 

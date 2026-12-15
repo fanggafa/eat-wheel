@@ -1,4 +1,4 @@
-# 今天吃什么（Eat Wheel）
+# 今天吃什么（What to eat）
 
 转盘随机选餐 + 饮食记录 + 菜谱收藏的 H5 / PWA 小工具：想不出吃什么就转一下，吃完了顺手记一笔。
 
@@ -95,7 +95,7 @@ npm run dev          # http://127.0.0.1:5180
 ## 目录结构
 
 ```
-eat-wheel/
+what-to-eat/
 ├── .github/
 │   ├── workflows/ci.yml        # push/PR：配色 + 数据 + 产物 + 版本 + 模板 + 构建七步断言
 │   ├── workflows/deploy-pages.yml  # push main：自动部署 GitHub Pages
