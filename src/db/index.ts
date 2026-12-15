@@ -138,3 +138,9 @@ export async function deleteLog(id: string): Promise<void> {
   const db = await getDB()
   await db.delete('mealLogs', id)
 }
+
+/** 清空全部饮食记录。只动 mealLogs，菜谱与候选菜品不受影响。 */
+export async function clearLogs(): Promise<void> {
+  const db = await getDB()
+  await db.clear('mealLogs')
+}

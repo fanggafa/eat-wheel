@@ -72,7 +72,7 @@ body {
 /* 页面底：三团极淡的糖霜，让大面积浅底不显得死白。
    透明度压到 .35 以下，避免抢走内容的视觉重心。 */
 body {
-  min-height: 100vh;
+  min-height: 100dvh;
   overflow-x: hidden;
   background-image:
     radial-gradient(circle at 12% 0%, rgba(249, 185, 200, 0.35), transparent 42%),
@@ -81,10 +81,21 @@ body {
   background-attachment: fixed;
 }
 
+/*
+ * 高度基准统一用 100dvh（动态视口高度）。
+ *
+ * 为什么不用 100vh：手机浏览器的地址栏会伸缩，100vh 取的是「地址栏收起时」的
+ * 最大高度，地址栏还在的时候页面就比可视区高，底部导航会被顶出去一截 ——
+ * 平白多出一条滚动，看起来就是「一屏显示不全」（图一）。
+ * 100dvh 跟着实际可视区变，地址栏伸缩时不会多出滚动条。
+ *
+ * 同时这里不能用 min-height 撑满整屏后又让子元素再撑一遍：
+ * 页面高度 = 内容高度，够了就停，不额外制造 100vh 的空白。
+ */
 #app {
   max-width: 520px;
   margin: 0 auto;
-  min-height: 100vh;
+  min-height: 100dvh;
   position: relative;
 }
 
@@ -125,9 +136,21 @@ ul {
   list-style: none;
 }
 
+/*
+ * .page 是每个页面最外层容器。
+ *
+ * 关键点：min-height 必须算上底部导航占的高度。
+ * 早先写的是 min-height:100vh —— 100vh 是视口高度，但导航是 fixed 浮在上面
+ * 的，于是「内容区 = 视口」+「导航 58px」= 超出视口 58px，
+ * 每个页面都多出一截滚动，用户第一眼看到的就是「一屏显示不全」。
+ *
+ * 现在：min-height 用 dvh 动态视口，并显式加上 padding-bottom 让位给导航；
+ * 没有导航的页面（page--no-nav）不需要让位。
+ */
 .page {
   padding: 16px 16px calc(var(--nav-height) + var(--safe-bottom) + 24px);
-  min-height: 100vh;
+  box-sizing: border-box;
+  min-height: 100dvh;
 }
 
 .page--with-topbar {
@@ -135,6 +158,7 @@ ul {
 }
 
 .page--no-nav {
+  min-height: calc(100dvh - var(--nav-height) - var(--safe-bottom));
   padding-bottom: 32px;
 }
 

@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useRegisterSW } from 'virtual:pwa-register/vue'
 import BottomNav from '@/components/BottomNav.vue'
-import InstallPrompt from '@/components/InstallPrompt.vue'
 import { useUiStore } from '@/stores'
 
 const route = useRoute()
@@ -27,8 +26,6 @@ function refreshApp(): void {
 
 <template>
   <div class="app-shell">
-    <InstallPrompt v-if="showNav" />
-
     <router-view v-slot="{ Component }">
       <!--
         key 用 path 而不是 fullPath：fullPath 会把 query 也算进身份，

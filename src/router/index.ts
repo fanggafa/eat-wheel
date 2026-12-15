@@ -67,6 +67,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/PoolPage.vue'),
     meta: { nav: false, title: '候选池管理', fallback: '/my' },
   },
+  {
+    path: '/settings',
+    name: 'settings',
+    component: () => import('@/pages/SettingsPage.vue'),
+    meta: { nav: false, title: '设置', fallback: '/my' },
+  },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
