@@ -8,7 +8,7 @@ import { CATALOG, categoryList, flavorList, ingredientList, mealsOf, type Catalo
  * 改了一边忘了另一边就分叉。现在唯一数据源是 catalog.ts，本文件只负责
  * 把条目转成 Dish 记录并分配稳定的 preset id。
  */
-export const SEED_VERSION = 7
+export const SEED_VERSION = 8
 
 /**
  * 把详细菜谱并进条目。

@@ -132,10 +132,10 @@ const ROWS: Row[] = [
 ### 4.2.1 详细做法：`details.ts` 为什么要单独一个文件
 
 `DETAILS` 按菜名挂接三段内容（`prep` 食材用量 / `steps` 带小标题的步骤 / `tips` 小贴士），
-当前覆盖 120 道，其余沿用 catalog 的简版做法。
+当前覆盖**全部 518 道**，catalog 的简版做法只作兜底。
 
-拆开的原因只有一条：**首屏体积**。这段数据约 138 KB，拼进 `catalog.ts` 会让首屏 JS
-从 364 KB 涨到 495 KB（364 + 131），直接撞破 `check:dist` 的 400 KB 门禁。
+拆开的原因只有一条：**首屏体积**。这段数据约 633 KB（518 道 × 约 250 字正文，共 3103 步），
+拼进 `catalog.ts` 会让首屏 JS 从 364 KB 涨到近 1 MB，直接撞破 `check:dist` 的 400 KB 门禁。
 
 做法是 `db/index.ts` 在灌种子时**动态 import**：
 
@@ -152,7 +152,7 @@ Rollup 把它切成独立 chunk，只在播种那一次加载。Service Worker �
 
 ### 4.3 预设菜品种子：带版本号的幂等刷新
 
-`SEED_VERSION`（当前 **7**）+ localStorage key `what-to-eat-seed-version`。
+`SEED_VERSION`（当前 **8**）+ localStorage key `what-to-eat-seed-version`。
 
 三条必须保住的语义：
 
@@ -166,7 +166,7 @@ Rollup 把它切成独立 chunk，只在播种那一次加载。Service Worker �
 | 数据 | 数量 | 来源 |
 |---|---|---|
 | 菜品 | **518**（含全部预设菜） | `src/db/catalog.ts` 的 `ROWS` |
-| 详细做法 | **120** | `src/db/details.ts` 的 `DETAILS` |
+| 详细做法 | **518**（全部菜品） | `src/db/details.ts` 的 `DETAILS` |
 | 食材 | **139**（6 大类 / 20 小分类） | `src/db/knowledge.ts` 的 `INGREDIENT_GROUPS` |
 
 `ROWS` 用紧凑元组存：`[菜名, 餐段码(b/l/d), 口味, 食材, 分类, 做法]`，多值用 `/` 分隔，

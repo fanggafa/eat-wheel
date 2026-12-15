@@ -118,7 +118,7 @@ what-to-eat/
 │   ├── db/
 │   │   ├── index.ts            # IndexedDB 封装（dishes / mealLogs）
 │   │   ├── catalog.ts          # 518 道菜品（唯一数据源：做法就是菜品字段）
-│   │   ├── details.ts          # 120 道详细做法（用量 / 小标题步骤 / 小贴士，懒加载）
+│   │   ├── details.ts          # 518 道详细做法（用量 / 小标题步骤 / 小贴士，懒加载）
 │   │   ├── seed.ts             # 把 catalog 转成 Dish 记录 + SEED_VERSION
 │   │   └── knowledge.ts        # 90 种食材分组
 │   ├── pages/                  # 转盘 / 食材 / 菜谱 / 记录 / 我的 / 候选池等 8 个页面
