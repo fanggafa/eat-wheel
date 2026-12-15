@@ -7,8 +7,8 @@
 
 | 数据 | 文件 | 数量 | 出现位置 |
 |---|---|---|---|
-| 菜品（含做法） | `src/db/catalog.ts` → `ROWS` | **323** | 转盘候选池、候选池页、菜谱页、食材页推荐、收藏 |
-| 食材分组 | `src/db/knowledge.ts` → `INGREDIENT_GROUPS` | **80**（8 组） | 食材页选择器、候选池分组 |
+| 菜品（含做法） | `src/db/catalog.ts` → `ROWS` | **518** | 转盘候选池、候选池页、菜谱页、食材页推荐、收藏 |
+| 食材分组 | `src/db/knowledge.ts` → `INGREDIENT_GROUPS` | **90**（8 组） | 食材页选择器、候选池分组 |
 
 **只有一份菜品数据。** 早先分三份：`seed.ts` 的 `SEED_TUPLES`（224 道菜名）、
 `knowledge.ts` 的 `RAW`（307 条做法）、以及运行时的 `recipes` 表。同一道菜写三遍，
@@ -70,7 +70,7 @@ type Row = [string, string, string, string, string, string]
    老用户看不到新菜。当前是 **4**。
 2. **跑 `npm run check:data`** —— 它会拦住：菜名重复、缺做法、食材名不在表里、
    标签不在常量里、餐段码非法。
-3. **同步文档里的数字** —— 本文档与 `README.md` 的「323 道」要一起改。
+3. **同步文档里的数字** —— 本文档与 `README.md` 的「518 道」要一起改。
 
 > 不要手工去数行数。`catalog.ts` 里加一行就是加一道菜，
 > 详情见 §五 的计数命令。
@@ -112,7 +112,7 @@ CATEGORY_TAGS  = ['减脂餐', '放纵餐', '孕妇餐', '疗养餐', '家常菜
 
 ## 五、计数怎么维护
 
-文档里的硬数字（323 道、80 种）以 `check:data` 的输出为准：
+文档里的硬数字（518 道、90 种）以 `check:data` 的输出为准：
 
 ```bash
 npm run check:data
@@ -121,7 +121,7 @@ npm run check:data
 会打印：
 
 ```
-菜品 323 道 · 食材 80 种 · SEED_VERSION 4 · DB_VERSION 2
+菜品 518 道 · 食材 90 种 · SEED_VERSION 5 · DB_VERSION 2
 ```
 
 改完数据直接看这行，不要手工数。
@@ -159,12 +159,12 @@ npm run check:data
 
 ## 八、内置菜与自建菜的区别
 
-| | 内置菜（323 道） | 自建菜 |
+| | 内置菜（518 道） | 自建菜 |
 |---|---|---|
 | 来源 | `catalog.ts` | 用户在候选池「＋ 添加」或菜谱页新建 |
 | `isPreset` | `true` | `false` |
 | 能否删除 | ❌（`预设菜品不可删除`） | ✅ |
-| 能否编辑 | ✅（改做法 / 视频，种子刷新时保留） | ✅ |
+| 能否编辑 | ✅（改制作步骤，种子刷新时保留） | ✅ |
 | 刷新种子 | 覆盖，但保留 `isEnabled` / `isFavorite` / 改过的 `steps` | 完全不动 |
 
 种子刷新时保住的字段见 `src/db/index.ts` 的 `seedPresets()`，

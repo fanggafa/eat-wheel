@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDishStore, useUiStore } from '@/stores'
 import { CATEGORY_TAGS, FLAVOR_TAGS, INGREDIENT_TAGS } from '@/types'
-import { candyClass, copyText, dishEmoji, normalizeUrl } from '@/utils/common'
+import { candyClass, dishEmoji } from '@/utils/common'
 
 const router = useRouter()
 const dishStore = useDishStore()
@@ -68,15 +68,6 @@ const hasAnyRecipe = computed(() => dishStore.dishes.length > 0)
 async function toggleFavorite(id: string): Promise<void> {
   const now = await dishStore.toggleFavorite(id)
   ui.showToast(now ? '已收藏' : '已取消收藏')
-}
-
-async function openVideo(url: string): Promise<void> {
-  window.open(normalizeUrl(url), '_blank', 'noopener,noreferrer')
-}
-
-async function copyVideo(url: string): Promise<void> {
-  const ok = await copyText(normalizeUrl(url))
-  ui.showToast(ok ? '已复制视频链接' : '复制失败，请长按链接手动复制')
 }
 
 function clearFilters(): void {
@@ -241,14 +232,6 @@ onMounted(() => {
         <p v-if="recipe.ingredientTags.length" class="recipe__ings">
           {{ recipe.ingredientTags.join('、') }}
         </p>
-        <div v-if="recipe.videoUrl" class="recipe__video" @click.stop>
-          <button type="button" class="btn btn--soft btn--sm" @click="openVideo(recipe.videoUrl)">
-            打开视频
-          </button>
-          <button type="button" class="btn btn--ghost btn--sm" @click="copyVideo(recipe.videoUrl)">
-            复制
-          </button>
-        </div>
       </li>
     </ul>
   </div>
@@ -431,11 +414,5 @@ onMounted(() => {
   color: var(--muted);
   margin-top: 8px;
   line-height: 1.6;
-}
-
-.recipe__video {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
 }
 </style>

@@ -95,13 +95,54 @@ const groupedDishes = computed(() => {
   return result
 })
 
-/** 分类跳转：点一下滚到对应分组，不用一路滑 */
-function jumpTo(key: string): void {
-  const el = document.getElementById(key)
-  if (!el) return
-  // 减去吸顶的 TopBar 高度，否则分组标题会被顶栏盖住
-  const top = el.getBoundingClientRect().top + window.scrollY - 64
-  window.scrollTo({ top, behavior: 'smooth' })
+/**
+ * 当前正在看的分组（`''` = 看全部）。
+ *
+ * 早先是「全部 323 道一次性铺开 + 点分类平滑滚过去」：页面高 52885px（约 63 屏），
+ * 点最后一个分类要滚 5 万像素、动画跑近 2 秒 —— 用户说的「滑动半天」就是这个。
+ * 而且分组越多越糟，再加 200 道菜会到 80 多屏。
+ *
+ * 现在点分类是**换掉列表内容**而不是滚到某一段：列表永远只有当前这一组，
+ * 一屏就能看完开头，滑动距离从「几万像素」变成「几百像素」。
+ */
+const activeGroup = ref('')
+
+/*
+ * 一屏最多渲染多少张卡。
+ *
+ * 卡片平均 152px 高，323 道全渲染是 52885px ≈ 63 屏 —— 就算分组了，
+ * 「全部」和最大的「肉禽 83 道」（约 15 屏）仍然长得离谱，而且要一次性建 300+ 个 DOM。
+ * 先渲染一页，用户要更多再点，滚动距离和首屏开销都跟着降下来。
+ */
+const PAGE_SIZE = 30
+const shown = ref(PAGE_SIZE)
+
+const visibleGroups = computed(() =>
+  activeGroup.value
+    ? groupedDishes.value.filter((g) => g.key === activeGroup.value)
+    : groupedDishes.value,
+)
+
+/** 当前视图里被渲染出来的分组：只切当前组，超出一页的部分先不给。 */
+const renderedGroups = computed(() => {
+  let budget = shown.value
+  const out: typeof visibleGroups.value = []
+  for (const g of visibleGroups.value) {
+    if (budget <= 0) break
+    out.push({ ...g, items: g.items.slice(0, budget) })
+    budget -= Math.min(budget, g.items.length)
+  }
+  return out
+})
+
+const totalInView = computed(() => visibleGroups.value.reduce((n, g) => n + g.items.length, 0))
+const hasMore = computed(() => totalInView.value > shown.value)
+
+/** 切换分组后回到顶部 —— 否则会停在上一组的滚动位置，看起来像「点了没反应」。 */
+function pickGroup(key: string): void {
+  activeGroup.value = activeGroup.value === key ? '' : key
+  shown.value = PAGE_SIZE
+  window.scrollTo({ top: 0, behavior: 'auto' })
 }
 
 // —— 新增底部弹层 ——
@@ -112,7 +153,6 @@ const nameInput = ref<HTMLInputElement | null>(null)
 const form = reactive({
   name: '',
   steps: '',
-  videoUrl: '',
   mealTimes: [] as MealTime[],
   flavorTags: [] as string[],
   ingredientTags: [] as string[],
@@ -122,7 +162,6 @@ const form = reactive({
 function resetForm(): void {
   form.name = ''
   form.steps = ''
-  form.videoUrl = ''
   form.mealTimes = []
   form.flavorTags = []
   form.ingredientTags = []
@@ -176,7 +215,6 @@ async function submitForm(): Promise<void> {
     await dishStore.create({
       name,
       steps: form.steps.trim(),
-      videoUrl: form.videoUrl.trim(),
       mealTimes: DISH_MEAL_TIMES.filter((m) => form.mealTimes.includes(m)),
       flavorTags: form.flavorTags.slice(),
       ingredientTags: form.ingredientTags.slice(),
@@ -290,20 +328,30 @@ watch(
       <p v-else>这里还没有菜品</p>
     </div>
 
-    <!-- 分类跳转条：菜一多，靠滑是找不到的，先点分类再定位到那一段 -->
+    <!-- 分组切换条：点一下只看这一组，不再横跨几万像素去滚 -->
     <div v-else class="jump">
+      <button
+        type="button"
+        class="jump__item"
+        :class="{ 'jump__item--active': !activeGroup }"
+        @click="pickGroup('')"
+      >
+        全部<span class="jump__num">{{ dishes.length }}</span>
+      </button>
       <button
         v-for="g in groupedDishes"
         :key="g.key"
         type="button"
         class="jump__item"
-        @click="jumpTo(g.key)"
+        :class="{ 'jump__item--active': activeGroup === g.key }"
+        @click="pickGroup(g.key)"
       >
         {{ g.title }}<span class="jump__num">{{ g.items.length }}</span>
-      </button>    </div>
+      </button>
+    </div>
 
     <template v-if="dishes.length">
-      <section v-for="g in groupedDishes" :id="g.key" :key="g.key" class="pool-group">
+      <section v-for="g in renderedGroups" :id="g.key" :key="g.key" class="pool-group">
         <h2 class="pool-group__title">
           {{ g.title }}<small>{{ g.items.length }} 道</small>
         </h2>
@@ -351,11 +399,14 @@ watch(
           </li>
         </ul>
       </section>
-    </template>
 
-    <div class="fab">
-      <button type="button" class="fab__btn" @click="openSheet">＋ 添加菜品</button>
-    </div>
+      <div v-if="hasMore" class="load-more">
+        <button type="button" class="btn btn--soft btn--sm" @click="shown += PAGE_SIZE">
+          再显示 {{ Math.min(PAGE_SIZE, totalInView - shown) }} 道
+          <span class="load-more__rest">（还有 {{ totalInView - shown }} 道）</span>
+        </button>
+      </div>
+    </template>
 
     <transition name="sheet">
       <div v-if="sheetVisible" class="sheet-mask" @click.self="closeSheet">
@@ -522,13 +573,21 @@ watch(
   font-weight: 600;
   color: var(--ink-soft);
   background: var(--fill);
+  border: 1px solid transparent;
   border-radius: 999px;
   padding: 5px 6px 5px 11px;
-  transition: background 0.15s;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
 .jump__item:active {
   background: var(--primary-soft);
+}
+
+.jump__item--active {
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+  border-color: rgba(201, 62, 96, 0.35);
+  font-weight: 700;
 }
 
 /* 数字用独立的小圆底，跟分类名拉开距离。
@@ -554,8 +613,8 @@ watch(
 }
 
 .pool-group:last-child {
-  /* 让位给底部常驻的「添加菜品」操作条（约 64px + 安全区）。 */
-  padding-bottom: calc(72px + var(--safe-bottom));
+  /* 让位给底部安全区（页面底部没有常驻操作条了，只需避开 Home 指示条）。 */
+  padding-bottom: calc(20px + var(--safe-bottom));
 }
 
 .pool-group__title {
@@ -576,6 +635,18 @@ watch(
 
 .dish {
   padding: 14px;
+}
+
+.load-more {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 20px;
+}
+
+.load-more__rest {
+  margin-left: 4px;
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .dish__head {
@@ -660,34 +731,6 @@ watch(
 
 .switch--on .switch__dot {
   transform: translateX(18px);
-}
-
-/* 底部常驻操作条，不再是悬浮圆钮。
-   圆钮压在列表上，最后几张卡片的底部（「预设不可删」那行）永远看不到 ——
-   这跟「要滑半天看不完」是同一类问题。做成占满宽度的底栏，
-   列表 padding-bottom 留够高度，内容就再也不会被盖住。 */
-.fab {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  max-width: 520px;
-  margin: 0 auto;
-  padding: 10px 16px calc(10px + var(--safe-bottom));
-  background: linear-gradient(to top, rgba(255, 249, 245, 0.98) 62%, rgba(255, 249, 245, 0));
-  z-index: 30;
-  display: flex;
-}
-
-.fab__btn {
-  flex: 1;
-  background: var(--btn-candy);
-  color: var(--candy-berry-ink);
-  font-weight: 800;
-  font-size: 15px;
-  padding: 13px 24px;
-  border-radius: 999px;
-  box-shadow: 0 6px 18px rgba(201, 62, 96, 0.26);
 }
 
 /* 弹层居中，不再贴底。

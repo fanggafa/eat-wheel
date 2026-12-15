@@ -88,37 +88,6 @@ export function pickRandom<T>(arr: T[]): T | undefined {
   return arr[Math.floor(Math.random() * arr.length)]
 }
 
-export function normalizeUrl(url: string): string {
-  const trimmed = url.trim()
-  if (!trimmed) return ''
-  if (/^https?:\/\//i.test(trimmed)) return trimmed
-  return `https://${trimmed}`
-}
-
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    /* fall through */
-  }
-  try {
-    const ta = document.createElement('textarea')
-    ta.value = text
-    ta.style.position = 'fixed'
-    ta.style.opacity = '0'
-    document.body.appendChild(ta)
-    ta.select()
-    const ok = document.execCommand('copy')
-    document.body.removeChild(ta)
-    return ok
-  } catch {
-    return false
-  }
-}
-
 /** 中文斜杠串 → MealTime[]，无法识别回退午/晚餐 */
 export function parseMealTimes(text: string): Array<'breakfast' | 'lunch' | 'dinner'> {
   const result: Array<'breakfast' | 'lunch' | 'dinner'> = []

@@ -79,6 +79,33 @@ const noSteps = rows.filter((r) => !r.steps.trim())
 if (!noSteps.length) ok('每道菜都有做法')
 else fail(`有 ${noSteps.length} 道菜缺做法：${noSteps.slice(0, 8).map((r) => r.name).join('、')}`)
 
+// 做法必须是「分步」的：详情页按换行拆成有序列表，
+// 只有一句话的菜在详情页就是孤零零一行，等于没写怎么做。
+const stepList = (r) => r.steps.split('\\n').map((s) => s.trim()).filter(Boolean)
+const thinSteps = rows.filter((r) => stepList(r).length < 4)
+if (!thinSteps.length) {
+  ok('每道菜的制作步骤都不少于 4 步')
+} else {
+  fail(`有 ${thinSteps.length} 道菜的步骤少于 4 步：${thinSteps.slice(0, 8).map((r) => `${r.name}(${stepList(r).length}步)`).join('、')}`)
+}
+
+// 近似重名：一个菜名包含另一个（「啤酒鸭」/「啤酒鸭煲」）时，
+// 两道菜在候选池里看着像同一道，转盘也会重复抽到同一种菜。
+//
+// 但包含关系不等于重复 —— 「清蒸鲈鱼」和「清蒸鲈鱼片」是整条和切片两种做法，
+// 「三明治」和「金枪鱼三明治」是两种馅。这两个字段都相同才算真重复。
+const nearDup = []
+for (const a of rows) {
+  for (const b of rows) {
+    if (a === b || b.name.length <= a.name.length || !b.name.includes(a.name)) continue
+    if (a.meals === b.meals && a.ingredients === b.ingredients && a.categories === b.categories) {
+      nearDup.push(`${a.name} / ${b.name}`)
+    }
+  }
+}
+if (!nearDup.length) ok('没有互相包含的近似菜名')
+else fail(`近似重名（该合并成一道）：${nearDup.slice(0, 8).join('、')}`)
+
 // —— 3. 食材名必须在食材表里 ——
 const unknown = new Set()
 for (const row of rows) {

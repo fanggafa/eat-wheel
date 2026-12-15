@@ -114,7 +114,7 @@ v1 → v2 升级时 `recipes` 表被 `deleteObjectStore` 丢弃，旧的同名�
 
 ### 4.2 唯一数据源：`catalog.ts`
 
-323 道菜全部在 `src/db/catalog.ts` 里，一行一道：
+518 道菜全部在 `src/db/catalog.ts` 里，一行一道：
 
 ```ts
 const ROWS: Row[] = [
@@ -124,7 +124,7 @@ const ROWS: Row[] = [
 ```
 
 `seed.ts` 不再维护自己的菜名清单，只负责把 catalog 转成 `Dish` 并分配稳定 id
-（`preset-001`…）。`knowledge.ts` 只剩 80 种食材的分组。
+（`preset-001`…）。`knowledge.ts` 只剩 90 种食材的分组。
 
 `check:data` 会断言这件事：`seed.ts` 里若再次出现 `SEED_TUPLES` 就报错，
 防止数据重新分叉成两份。
@@ -143,8 +143,8 @@ const ROWS: Row[] = [
 
 | 数据 | 数量 | 来源 |
 |---|---|---|
-| 菜品 | **323**（含全部预设菜） | `src/db/catalog.ts` 的 `ROWS` |
-| 食材 | **80**（8 组） | `src/db/knowledge.ts` 的 `INGREDIENT_GROUPS` |
+| 菜品 | **518**（含全部预设菜） | `src/db/catalog.ts` 的 `ROWS` |
+| 食材 | **90**（8 组） | `src/db/knowledge.ts` 的 `INGREDIENT_GROUPS` |
 
 `ROWS` 用紧凑元组存：`[菜名, 餐段码(b/l/d), 口味, 食材, 分类, 做法]`，多值用 `/` 分隔，
 启动时由 `buildPresetDishes()` 展开成 `Dish`。每道菜自带做法，所以不存在
@@ -264,7 +264,7 @@ dishStore.filter(filters)   →  candidates（全部已启用候选）
         ↓
 recommendByIngredients(selected)   ← src/utils/ai.ts
         ↓
-CATALOG（src/db/catalog.ts，323 道）
+CATALOG（src/db/catalog.ts，518 道）
         ↓ 按「命中食材数」降序，同分按菜名 localeCompare('zh')，取前 8
         ↓ 再按口味 / 分类过滤（与菜谱页同一组 FLAVOR_TAGS / CATEGORY_TAGS）
 SuggestedRecipe[]
