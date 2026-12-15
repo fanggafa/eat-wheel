@@ -135,7 +135,7 @@ const ROWS: Row[] = [
 当前覆盖 120 道，其余沿用 catalog 的简版做法。
 
 拆开的原因只有一条：**首屏体积**。这段数据约 138 KB，拼进 `catalog.ts` 会让首屏 JS
-从 356 KB 涨到 490 KB，直接撞破 `check:dist` 的 400 KB 门禁。
+从 364 KB 涨到 495 KB（364 + 131），直接撞破 `check:dist` 的 400 KB 门禁。
 
 做法是 `db/index.ts` 在灌种子时**动态 import**：
 
@@ -152,7 +152,7 @@ Rollup 把它切成独立 chunk，只在播种那一次加载。Service Worker �
 
 ### 4.3 预设菜品种子：带版本号的幂等刷新
 
-`SEED_VERSION`（当前 **6**）+ localStorage key `what-to-eat-seed-version`。
+`SEED_VERSION`（当前 **7**）+ localStorage key `what-to-eat-seed-version`。
 
 三条必须保住的语义：
 
