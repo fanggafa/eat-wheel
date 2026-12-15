@@ -2,12 +2,13 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { CUISINES, DISH_TYPES, INGREDIENT_GROUPS } from '@/db/knowledge'
-import { useRecipeStore, useUiStore } from '@/stores'
-import type { SuggestedRecipe } from '@/types'
+import { useDishStore, useRecipeStore, useUiStore } from '@/stores'
+import type { MealTime, SuggestedRecipe } from '@/types'
 import { candyClass, dishEmoji, parseMealTimes } from '@/utils/common'
 import { recommendByIngredients } from '@/utils/ai'
 
 const router = useRouter()
+const dishStore = useDishStore()
 const recipeStore = useRecipeStore()
 const ui = useUiStore()
 
@@ -94,20 +95,37 @@ async function collect(recipe: SuggestedRecipe): Promise<void> {
       .flatMap((t) => t.split('/'))
       .map((t) => t.trim())
       .filter(Boolean)
+    const mealTimes = parseMealTimes(recipe.mealTime)
     await recipeStore.create({
       dishName: recipe.name,
       videoUrl: '',
       steps: recipe.stepsBrief,
       ingredients: recipe.ingredients ?? [],
       flavorTags: Array.from(new Set(tags)),
-      mealTimes: parseMealTimes(recipe.mealTime),
+      mealTimes,
     })
-    ui.showToast('已收藏到菜谱')
+    // 收藏进菜谱的同时补进候选池：只收藏不进池的话，这道菜永远转不到，
+    // 「推荐 → 收藏 → 转盘」这条链路就断在最后一步。
+    await ensureInPool(recipe, mealTimes)
+    ui.showToast(`已收藏「${recipe.name}」，也放进候选池了`)
   } catch {
     ui.showToast('收藏失败，请重试')
   } finally {
     savingName.value = ''
   }
+}
+
+/** 把推荐菜补进候选池；已在池里就跳过，不重复添加。 */
+async function ensureInPool(recipe: SuggestedRecipe, mealTimes: MealTime[]): Promise<void> {
+  await dishStore.load()
+  if (dishStore.dishes.some((d) => d.name === recipe.name)) return
+  await dishStore.create({
+    name: recipe.name,
+    mealTimes,
+    flavorTags: recipe.flavor.split('/').map((f) => f.trim()).filter(Boolean),
+    ingredientTags: [],
+    categoryTags: [],
+  })
 }
 
 function isSaved(name: string): boolean {

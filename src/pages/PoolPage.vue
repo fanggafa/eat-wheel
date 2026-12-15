@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useDishStore, useUiStore } from '@/stores'
+import { useDishStore, useRecipeStore, useUiStore } from '@/stores'
 import {
   CATEGORY_TAGS,
   DISH_MEAL_TIMES,
@@ -17,6 +17,7 @@ import { candyClass } from '@/utils/common'
 const route = useRoute()
 const router = useRouter()
 const dishStore = useDishStore()
+const recipeStore = useRecipeStore()
 const ui = useUiStore()
 
 const filter = ref<'all' | 'enabled' | 'custom'>('all')
@@ -123,6 +124,27 @@ function toggleMeal(meal: MealTime): void {
   else form.mealTimes.push(meal)
 }
 
+/**
+ * 保证候选池里的每道菜在菜谱表里都有对应记录。
+ *
+ * 早先添加菜品只写 dishes 表，于是「候选池有这道菜、菜谱页却没有」——
+ * 用户会以为加菜品和加菜谱是两件要做两次的事。这里统一成一件事：
+ * 加菜 → 同时落一条空步骤的同名菜谱，做法留给用户之后补。
+ * 已经存在同名菜谱就不覆盖，免得把用户写好的步骤冲掉。
+ */
+async function ensureRecipeFor(dish: Dish): Promise<void> {
+  await recipeStore.load()
+  if (recipeStore.findByName(dish.name)) return
+  await recipeStore.create({
+    dishName: dish.name,
+    videoUrl: '',
+    steps: '',
+    ingredients: [],
+    flavorTags: dish.flavorTags.slice(),
+    mealTimes: dish.mealTimes.slice(),
+  })
+}
+
 async function submitForm(): Promise<void> {
   const name = form.name.trim()
   if (!name) {
@@ -135,13 +157,16 @@ async function submitForm(): Promise<void> {
   }
   saving.value = true
   try {
-    await dishStore.create({
+    const dish = await dishStore.create({
       name,
       mealTimes: DISH_MEAL_TIMES.filter((m) => form.mealTimes.includes(m)),
       flavorTags: form.flavorTags.slice(),
       ingredientTags: form.ingredientTags.slice(),
       categoryTags: form.categoryTags.slice(),
     })
+    // 加进候选池的同时补一条同名菜谱：只写 dishes 的话，菜谱页永远看不到这道菜，
+    // 用户会以为「加了菜却没有菜谱」。菜谱是空步骤的壳，等用户自己去补做法。
+    await ensureRecipeFor(dish)
     ui.showToast(`已添加「${name}」，马上就能转到`)
     sheetVisible.value = false
     resetForm()

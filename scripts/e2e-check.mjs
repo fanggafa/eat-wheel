@@ -187,6 +187,20 @@ if (chipCount > 0) {
   // 推荐结果必须真的引用了选中的食材，否则「有结果」是假阳性
   const recText = await page.locator('.results').innerText().catch(() => '')
   check('推荐结果按食材命中', /主要食材/.test(recText), recText.slice(0, 120))
+
+  // 收藏推荐菜必须同时进候选池，否则「推荐 → 收藏 → 转盘」断在最后一步：
+  // 菜谱里有了，转盘永远转不到它。
+  const recName = await page.locator('.recipe .recipe__name-row h3').first().innerText()
+  await page.locator('.recipe .fav').first().click()
+  await page.waitForTimeout(1200)
+  await page.goto(BASE + '/#/pool', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(900)
+  const poolAfterFav = await page.locator('body').innerText()
+  check(
+    '收藏推荐菜后进入候选池',
+    poolAfterFav.includes(recName.trim()),
+    `收藏「${recName.trim()}」，候选池里${poolAfterFav.includes(recName.trim()) ? '有' : '没有'}`,
+  )
   await shot('06-ingredients')
 }
 
@@ -227,11 +241,27 @@ check(
   `上 ${sheetGeo.topGap} / 下 ${sheetGeo.bottomGap}，按钮底 ${sheetGeo.btnBottom} / 屏高 ${sheetGeo.viewportH}`,
 )
 
+// 加菜必须同时落一条同名菜谱：只写 dishes 的话，菜谱页永远看不到这道菜，
+// 用户会以为「加了菜却没有菜谱，还得再加一次」。
+const NEW_DISH = '验收测试番茄牛腩'
+await page.locator('.sheet input[type="text"]').first().fill(NEW_DISH)
+await page.locator('.sheet .chip', { hasText: '晚餐' }).first().click()
+await page.locator('.sheet__foot .btn--primary').click()
+await page.waitForTimeout(1200)
+await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
+await page.waitForTimeout(900)
+const recipesAfterAdd = await page.locator('body').innerText()
+check('加菜后菜谱页出现同名菜谱', recipesAfterAdd.includes(NEW_DISH), recipesAfterAdd.slice(0, 160))
+
 // 8. 我的页
 await page.goto(BASE + '/#/my', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
 const myText = await page.locator('body').innerText()
-check('我的页有加菜入口', myText.includes('添加菜品'))
+// 加菜只有一个入口，就在候选池里。早先「添加菜品」大卡片和「候选池管理」行
+// 同时指向 /pool，用户看到的是「两个候选池」，还得猜区别。
+const poolLinks = await page.locator('a[href*="/pool"]').count()
+check('我的页只有一个候选池入口', poolLinks === 1, `pool 链接数=${poolLinks}`)
+check('候选池入口带加菜能力', myText.includes('候选池管理'))
 // 安装入口从「页面顶部横幅」挪进了设置页（顶部横幅会把整页顶出屏幕，见 §3.1）。
 // 所以这里断言的是「我的页能进设置」，安装本体在下一段单独验。
 check('我的页有设置入口', myText.includes('设置'), myText.slice(0, 200))
