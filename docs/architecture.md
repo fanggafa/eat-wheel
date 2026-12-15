@@ -13,7 +13,7 @@
 │    ↓ 读写                                    │
 │  Pinia store（4 个，内存缓存）                │
 │    ↓ 读写                                    │
-│  IndexedDB「eat-wheel-db」（唯一的持久层）     │
+│  IndexedDB「what-to-eat-db」（唯一的持久层）     │
 │                                             │
 │  Service Worker（离线缓存，用户确认后更新）    │
 └─────────────────────────────────────────────┘
@@ -80,7 +80,7 @@ history 模式刷新子路由必然 404。hash 模式配合 `base: './'`，部�
 
 ## 四、数据层
 
-### 4.1 DB schema（`eat-wheel-db`，version 1）
+### 4.1 DB schema（`what-to-eat-db`，version 1）
 
 | 表 | keyPath | 索引 | 用途 |
 |---|---|---|---|
@@ -95,7 +95,7 @@ history 模式刷新子路由必然 404。hash 模式配合 `base: './'`，部�
 
 ### 4.2 预设菜品种子：带版本号的幂等刷新
 
-`SEED_VERSION`（当前 **2**）+ localStorage key `eat-wheel-seed-version`。
+`SEED_VERSION`（当前 **2**）+ localStorage key `what-to-eat-seed-version`。
 
 ```ts
 async function seedPresets(): Promise<void> {

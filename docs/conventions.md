@@ -507,7 +507,7 @@ if (!spinning.value && Math.cos(mid) < 0) {
 
 ### 7.4 `localStorage` 里的种子版本号
 
-`eat-wheel-seed-version` 记录已灌入的 `SEED_VERSION`。
+`what-to-eat-seed-version` 记录已灌入的 `SEED_VERSION`。
 改了 `seed.ts` 的菜品但没升 `SEED_VERSION`，老用户永远看不到新菜；
 **升了版本号又不会覆盖用户的启停状态和自建菜品**（`seedPresets()` 里显式处理了）。
 
@@ -520,29 +520,38 @@ if (!spinning.value && Math.cos(mid) < 0) {
 `vite.config.ts` 用 `base: './'`，配合 hash 路由，可以部署到任意子路径
 （GitHub Pages 的 `/<repo>/` 也不用改配置）。改成 `'/'` 会让子路径部署全线 404。
 
-### 7.7 改名能改到哪一层
+### 7.7 改名：当前一律全改
 
-仓库名从 `eat-wheel` 改成了 `what-to-eat`，同时保留了界面中文名「今天吃什么」。
-**可改与不可改有一条硬边界**：
+仓库名 `eat-wheel` → `what-to-eat`，**所有带 `eat-wheel` 的标识一并改掉**，
+包括写进浏览器持久层的名字：
 
-| 名称 | 能改吗 | 为什么 |
-|---|---|---|
-| GitHub 仓库名 | ✅ | GitHub 会自动重定向旧地址；改完只需 `git remote set-url` |
-| `package.json` `name` | ✅ | 不参与构建产物 |
-| README / 文档里的目录树根名 | ✅ | 纯展示 |
-| 界面显示名（`vite.config.ts` 的 `name` / `index.html` 的 `<title>`） | ✅ | 用户可见，但改了要发版 |
-| **`eat-wheel-db`（IndexedDB 名）** | ❌ **绝对不能** | 一改，用户已有的菜品、菜谱、记录全部读不到，等于清库 |
-| **`eat-wheel-seed-version`（localStorage 键）** | ❌ **绝对不能** | 一改，种子刷新机制失效，老用户看不到新预设菜 |
-| Service Worker `cacheName` | ⚠️ 别动 | 改了不会崩，但会留下孤儿缓存 |
+| 名称 | 当前值 |
+|---|---|
+| GitHub 仓库名 | `what-to-eat` |
+| `package.json` / `package-lock.json` `name` | `what-to-eat` |
+| IndexedDB 名（`src/db/index.ts`） | `what-to-eat-db` |
+| 种子版本键（`SEED_KEY`） | `what-to-eat-seed-version` |
+| 安装提示键（`InstallPrompt.vue`） | `what-to-eat-install-closed` |
+| 目录树根名（README / architecture） | `what-to-eat/` |
+| 界面中文名 | 仍是「今天吃什么」 |
 
-**判断标准：这个名字有没有被写进用户浏览器的持久化数据里。** 有就冻结。
+**现在能全改，是因为还没有线上用户。** Pages 此前从未部署成功
+（见 §4.3 与 `deployment.md` §2.2），不存在任何浏览器里存着旧数据。
 
-改名后必须同步的地方（本次实际清单）：
+> ⚠️ **一旦正式发布过，这条规则立刻反转。**
+> IndexedDB 名和 `localStorage` 键就变成**冻结项**：改了等于让所有已有数据读不到，
+> 用户的菜品、菜谱、记录全部消失。届时若真要改名，必须同时写迁移脚本
+> （读旧库 → 写新库 → 删旧库），不能只改常量。
+>
+> **判断标准：这个名字有没有被写进别人的浏览器里。** 没有就随便改，有就冻结。
+
+改名后必须同步的地方：
 
 1. `git remote set-url origin <新地址>`，然后 `git fetch` 验证连通
 2. 代码里硬编码的仓库 URL（本项目只有 `scripts/pr-url.mjs` 的 `REPO` 常量）
 3. 文档里的部署地址（子路径 = 仓库名）
 4. 目录树根名（`README.md` §目录结构、`docs/architecture.md` §十）
+5. `grep -r eat-wheel` 全项目扫一遍，确认没有漏网的旧名
 
-> ⚠️ **改名不影响已部署站点的 URL 前缀。** GitHub Pages 的子路径跟着仓库名走，
-> 所以改名前部署过的站点会换地址，已安装的 PWA 需要重新安装。
+> **已安装的 PWA 需要重新安装**：GitHub Pages 的子路径跟着仓库名走，
+> 地址变了，旧快捷方式会 404。

@@ -23,8 +23,8 @@ interface EatWheelDB extends DBSchema {
   }
 }
 
-const DB_NAME = 'eat-wheel-db'
-const SEED_KEY = 'eat-wheel-seed-version'
+const DB_NAME = 'what-to-eat-db'
+const SEED_KEY = 'what-to-eat-seed-version'
 
 let dbPromise: Promise<IDBPDatabase<EatWheelDB>> | null = null
 

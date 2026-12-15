@@ -27,6 +27,7 @@
 |---|---|
 | `1.0.0` | 功能完整、可安装、可离线的初版 |
 | `1.1.0` | 马卡龙配色重做 + 食材页多选修复 + 转盘尺寸与留白调整 |
+| `1.1.1` | 项目更名为 what-to-eat：仓库名、包名、IndexedDB 名与 localStorage 键全部同步（无用户可见变化） |
 
 > **一次发布 = 一次 tag。** 中间那些准备性 commit（写文档、抽脚本、改 CI）
 > 不单独发版，合并进同一次发布里。
@@ -147,7 +148,7 @@ assets/WheelPage-Cx7fQ2ab.js   ← 下次 build（改了代码）
 
 ## 六、DB schema 变更（唯一需要 MAJOR 的情况）
 
-`eat-wheel-db` 目前是 **version 1**。要加表 / 加索引 / 改字段时：
+`what-to-eat-db` 目前是 **version 1**。要加表 / 加索引 / 改字段时：
 
 ```ts
 // src/db/index.ts
@@ -166,15 +167,15 @@ dbPromise = openDB<EatWheelDB>(DB_NAME, 2, {   // ← 版本号 +1
 1. **`upgrade` 回调里必须判断 `oldVersion`**，否则老用户升级时会重复执行、
    或者对新用户执行了不该执行的迁移。
 2. **不要用「删库重建」解决 schema 变更** —— 那会连带删掉用户的菜品和记录。
-3. **改了 schema 要在 [architecture §4.1](architecture.md#41-db-schemaeat-wheel-dbversion-1) 同步**，
+3. **改了 schema 要在 [architecture §4.1](architecture.md#41-db-schemawhat-to-eat-dbversion-1) 同步**，
    并把这一节也更新。
 
 如果某个变更真的无法迁移（例如彻底换存储方案），那才需要：
 
 ```ts
 // 清库前必须让用户明确知道数据会丢 —— 本应用不做「静默清库」
-await deleteDB('eat-wheel-db')
-localStorage.removeItem('eat-wheel-seed-version')
+await deleteDB('what-to-eat-db')
+localStorage.removeItem('what-to-eat-seed-version')
 ```
 
 **本项目至今没有做过破坏性迁移**，也尽量别做。
@@ -186,7 +187,7 @@ localStorage.removeItem('eat-wheel-seed-version')
 | | `package.json` `version` | `SEED_VERSION`（`src/db/seed.ts`） |
 |---|---|---|
 | 管什么 | 发布批次 | **预设菜品数据**的批次 |
-| 存在哪 | 仓库（并注入产物） | `localStorage['eat-wheel-seed-version']` |
+| 存在哪 | 仓库（并注入产物） | `localStorage['what-to-eat-seed-version']` |
 | 改了会怎样 | 「我的」页底部显示的数字变了 | **老用户下次打开会重新灌入预设菜品** |
 | 什么时候改 | 用户可见的发版 | 改了 `SEED_TUPLES` 的菜品 / 标签 / 餐段 |
 
