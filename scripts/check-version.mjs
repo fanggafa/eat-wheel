@@ -28,7 +28,19 @@ const fail = (msg) => {
   console.log(`FAIL  ${msg}`)
 }
 
-const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
+const pkgPath = resolve(root, 'package.json')
+let pkg
+try {
+  // 去掉可能存在的 BOM：Windows 上用某些编辑器 / PowerShell 回写
+  // 会带上 U+FEFF，JSON.parse 直接抛 "Unexpected token '﻿'"，
+  // 而报错信息里的 BOM 是不可见字符，排查起来极其费劲。
+  const raw = readFileSync(pkgPath, 'utf8').replace(/^\uFEFF/, '')
+  pkg = JSON.parse(raw)
+} catch (err) {
+  console.error(`FAIL  无法解析 package.json：${err.message}`)
+  console.error('      如果是 BOM 导致，用不带 BOM 的 UTF-8 保存（PowerShell 用 -Encoding utf8NoBOM）')
+  process.exit(1)
+}
 const version = String(pkg.version ?? '')
 
 // —— 1. 合法 SemVer ——

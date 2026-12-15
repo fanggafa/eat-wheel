@@ -50,7 +50,34 @@
 |---|---|---|
 | 不带 `-Encoding UTF8` 读文件 | 中文全变 `锟斤拷` 或乱码 | `Get-Content xxx -Encoding UTF8`、`Set-Content -Encoding UTF8` |
 | 双引号里嵌 `$()` | 命令被截断、参数错位 | 拆成两次赋值，或改用单引号 |
-| 写 `package.json` 时带 BOM | `npm` 报 `Unexpected token` / JSON 解析失败 | 写完立刻验：`node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"` |
+| 写 `package.json` 时带 BOM | `node` 报 `SyntaxError: Unexpected token '﻿'`，`npm` 报 JSON 解析失败 | 见下方 1.2.1 |
+
+#### 1.2.1 `-Encoding UTF8` 在 PowerShell 5.1 里就是带 BOM 的
+
+这是最容易反直觉的一条：**很多人以为加了 `-Encoding UTF8` 就安全了，
+但 Windows PowerShell 5.1 的 `UTF8` 是「带 BOM 的 UTF-8」**（`pwsh` 7+ 才改成无 BOM）。
+
+后果：用它回写 `package.json`、`manifest` 之类的 JSON 文件，
+文件开头会多出 `EF BB BF` 三个字节，`JSON.parse` 直接抛
+`SyntaxError: Unexpected token '﻿'` —— 而报错里的 BOM 是**不可见字符**，
+肉眼比对文件内容怎么看都一样，排查极费时间。本次开发中就踩到过。
+
+三条应对：
+
+```powershell
+# 1. 只想改文本、不想碰编码：用 .NET 直接写无 BOM
+[System.IO.File]::WriteAllText($path, $text, [System.Text.UTF8Encoding]::new($false))
+
+# 2. 改完立刻验一遍（最快发现）
+node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"
+
+# 3. 检查是不是真带 BOM
+node -e "const b=require('fs').readFileSync('package.json');console.log([...b.slice(0,3)])"
+# 干净的文件是 [123, 10, 32]（即 '{' '\n' ' '），带 BOM 会是 [239, 187, 191, ...]
+```
+
+`scripts/check-version.mjs` 读 `package.json` 时会主动剥掉 BOM 并给出可读提示，
+但这只是兜底 —— **不要让 BOM 进仓库**。
 
 ## 二、配色与可访问性（本项目的核心约定）
 
@@ -184,7 +211,7 @@ npm run verify   # = build && check:palette && check:data && check:dist && check
 | 菜品数据 | `npm run check:data` | 7 项断言：食材名、标签合法性、餐段码 | <1s |
 | 构建产物 | `npm run check:dist` | 19 项断言：可安装、可离线、可子路径部署 | <1s |
 | 版本一致性 | `npm run check:version` | 5 项：SemVer 合法、tag 不回退、无硬编码、注入生效、文档含打 tag 步骤 | <1s |
-| 冒烟 E2E | `npm run e2e` | 21 项：转盘、结果、写记录、行内新增、菜谱、食材（含选中高亮与推荐命中）、候选池、我的、返回、控制台零报错 | ~25s |
+| 冒烟 E2E | `npm run e2e` | 22 项：转盘、结果、写记录、行内新增、菜谱、食材（含选中高亮与推荐命中）、候选池、我的、返回、控制台零报错 | ~25s |
 
 **为什么把产物校验单独抽出来**：`npm run build` 成功不等于「能装、能离线」。
 少一个 maskable 图标、`sw.js` 没预缓存主资源、`base` 被改回 `'/'`、
@@ -217,7 +244,7 @@ npm run e2e
 
 ### 4.2 E2E 断言必须写在「用户能看见的东西」上
 
-现有 21 项全部断言 DOM 文本或元素数量，不断言内部状态。
+现有 22 项全部断言 DOM 文本或元素数量，不断言内部状态。
 好处是重构实现不影响测试；代价是**纯交互 bug 抓不到**（见 §3.1 的加菜表单事故）。
 
 **所以涉及交互的改动，除了跑 E2E，还必须截图人工核对。**
@@ -273,7 +300,7 @@ if (await firstChip.count()) {           // ← 类名写错了，页面上不�
 
 - [ ] `npm run build` 通过，零 TS 错误
 - [ ] `npm run check:palette` 全绿（改了颜色的话）
-- [ ] `npm run e2e` 21/21（改了交互的话，且 dev server 在跑）
+- [ ] `npm run e2e` 22/22（改了交互的话，且 dev server 在跑）
 - [ ] 改了 UI 的，在 375px 宽度下截图看过
 - [ ] 没有提交 `node_modules/` / `dist/` / `shots/` / 临时脚本
 - [ ] 改了配色的话，`DESIGN.md` 第 8 章的变量表也同步了

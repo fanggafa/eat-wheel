@@ -462,7 +462,7 @@ interface SuggestedRecipe {
 - [ ] `npm run check:data` 全绿（67 道预设菜 / 101 条做法 / 30 种食材，标签与食材名合法）
 - [ ] `npm run check:dist` 全绿（图标齐全、SW 预缓存主资源、`base: './'` 未被改回 `/`）
 - [ ] `npm run check:version` 全绿（版本号合法、未低于最新 tag、无硬编码、已注入产物）
-- [ ] `npm run e2e` 21 项冒烟全过（需开发服务器已启动）
+- [ ] `npm run e2e` 22 项冒烟全过（需开发服务器已启动）
 - [ ] `npm run verify` 一条命令串完上面六步
 - [ ] 用户可见的改动已升 `package.json` 版本号并打 `vX.Y.Z` 附注标签
 - [ ] 转盘连续旋转结果来自完整候选池，不是固定子集
