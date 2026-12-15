@@ -125,11 +125,26 @@ async function collect(entry: CatalogEntry): Promise<void> {
   }
 }
 
-/** 看做法：跳这道菜自己的详情页，和候选池、转盘点进去是同一个 */
-function openRecipe(entry: CatalogEntry): void {
-  const dish = dishStore.byName(entry.name)
-  if (dish) router.push(`/recipes/${dish.id}`)
-  else router.push('/pool')
+/**
+ * 看做法：跳这道菜自己的详情页，和候选池、转盘点进去是同一个页面。
+ *
+ * 正常情况下池里一定有这条（catalog 全量灌进去了），万一没有就现建一条 ——
+ * 推荐卡片上明明写着做法，点进去却跳候选池，是说不通的。
+ */
+async function openRecipe(entry: CatalogEntry): Promise<void> {
+  let dish = dishStore.byName(entry.name)
+  if (!dish) {
+    dish = await dishStore.create({
+      name: entry.name,
+      steps: entry.steps,
+      videoUrl: '',
+      mealTimes: mealsOf(entry),
+      flavorTags: flavorList(entry),
+      ingredientTags: ingredientList(entry),
+      categoryTags: categoryList(entry),
+    })
+  }
+  router.push(`/recipes/${dish.id}`)
 }
 
 /** 餐段码 'b/l' → '早餐 / 午餐' */
@@ -320,6 +335,10 @@ onMounted(() => {
           :key="recipe.name"
           class="recipe"
           :class="{ 'recipe--featured': index === 0 }"
+          role="button"
+          tabindex="0"
+          @click="openRecipe(recipe)"
+          @keydown.enter="openRecipe(recipe)"
         >
           <div class="recipe__head">
             <span class="recipe__emoji">{{ dishEmoji(recipe.name) }}</span>
@@ -341,7 +360,7 @@ onMounted(() => {
               :class="{ 'fav--saved': isSaved(recipe.name) }"
               :disabled="savingName === recipe.name"
               :aria-label="isSaved(recipe.name) ? '已收藏' : '收藏菜谱'"
-              @click="collect(recipe)"
+              @click.stop="collect(recipe)"
             >
               {{ isSaved(recipe.name) ? '★' : '☆' }}
             </button>
@@ -350,6 +369,7 @@ onMounted(() => {
           <p v-if="recipe.ingredients" class="recipe__ings">
             <span class="small">主要食材：</span>{{ recipe.ingredients.split('/').join('、') }}
           </p>
+          <p class="recipe__more">查看完整做法 ›</p>
         </article>
       </section>
     </template>
@@ -582,6 +602,18 @@ onMounted(() => {
   padding: 14px;
   box-shadow: var(--shadow);
   margin-bottom: 12px;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* 卡片整体可点，进详情看完整做法；稍微抬一下告诉用户「这里是能按的」 */
+.recipe:active {
+  transform: scale(0.985);
+}
+
+.recipe:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 /* 「最佳匹配」用深墨底反白，是整页唯一一块深色 —— 深色在这里反而最抓眼，
@@ -685,5 +717,16 @@ onMounted(() => {
   font-size: 12px;
   color: var(--muted);
   margin-top: 6px;
+}
+
+.recipe__more {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary-dark);
+  margin-top: 10px;
+}
+
+.recipe--featured .recipe__more {
+  color: #f9b9c8;
 }
 </style>

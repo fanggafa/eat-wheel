@@ -224,6 +224,26 @@ if (chipCount > 0) {
   await page.waitForTimeout(800)
   const favListText = await page.locator('body').innerText()
   check('只看收藏里能看到刚收藏的菜', favListText.includes(recName), recName)
+
+  // 推荐卡片必须能点进详情。openRecipe 一度定义了却从没绑到模板上（死代码），
+  // 用户点卡片毫无反应，所以这条要真点一次并核对 URL 与做法内容。
+  await page.goto(BASE + '/#/ingredients', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(900)
+  await page.locator('.chip').filter({ hasText: '鸡蛋' }).first().click()
+  await page.waitForTimeout(1200)
+  const cardName = (await page.locator('.recipe .recipe__name-row h3').first().innerText()).trim()
+  await page.locator('.recipe').first().click()
+  await page.waitForTimeout(1500)
+  const detailUrl = page.url()
+  check('推荐卡片能点进详情页', /#\/recipes\/[^/]+$/.test(detailUrl), detailUrl.replace(BASE, ''))
+  const detailText = await page.locator('body').innerText()
+  check(
+    '详情页是这道菜本身且有做法',
+    detailText.includes(cardName) && !/还没写做法|暂无做法/.test(detailText),
+    `${cardName} @ ${detailUrl.replace(BASE, '')}`,
+  )
+  await page.goBack({ waitUntil: 'networkidle' })
+  await page.waitForTimeout(800)
   await shot('06-ingredients')
 }
 
