@@ -16,7 +16,6 @@ const prefillName = computed(() => String(route.query.name ?? ''))
 
 const form = reactive({
   name: '',
-  videoUrl: '',
   steps: '',
   ingredientsText: '',
   flavorTags: [] as string[],
@@ -56,7 +55,6 @@ async function save(): Promise<void> {
       .filter(Boolean)
     const payload = {
       name,
-      videoUrl: form.videoUrl.trim(),
       steps: form.steps.trim(),
       ingredientTags: ingredients,
       flavorTags: form.flavorTags.slice(),
@@ -91,7 +89,6 @@ onMounted(async () => {
     const existing = dishStore.byId(editingId.value)
     if (existing) {
       form.name = existing.name
-      form.videoUrl = existing.videoUrl
       form.steps = existing.steps
       form.ingredientsText = existing.ingredientTags.join('、')
       form.flavorTags = existing.flavorTags.slice()
@@ -129,11 +126,6 @@ const title = computed(() => (isEdit.value ? '编辑菜谱' : '新建菜谱'))
         </label>
 
         <label class="field">
-          <span class="field__label">视频链接</span>
-          <input v-model="form.videoUrl" class="input" type="text" placeholder="粘贴链接即可，可不填" />
-        </label>
-
-        <label class="field">
           <span class="field__label">食材列表</span>
           <input
             v-model="form.ingredientsText"
@@ -144,13 +136,14 @@ const title = computed(() => (isEdit.value ? '编辑菜谱' : '新建菜谱'))
         </label>
 
         <label class="field">
-          <span class="field__label">文字步骤</span>
+          <span class="field__label">制作步骤</span>
           <textarea
             v-model="form.steps"
             class="textarea"
-            rows="6"
-            placeholder="一行一步，写清楚先做什么再做什么"
+            rows="8"
+            placeholder="一行一步。写清楚火候、时长和判断标准，比如：&#10;鸡蛋打散加少许盐，热锅冷油炒至凝固盛出&#10;番茄去皮切块，小火炒出红色汤汁"
           ></textarea>
+          <span class="field__hint">一行一步，写清楚这道菜是怎么做出来的</span>
         </label>
 
         <div class="field">

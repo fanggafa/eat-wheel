@@ -10,7 +10,6 @@ import {
   mealsOf,
 } from '@/db/catalog'
 import { useDishStore, useUiStore } from '@/stores'
-import { CATEGORY_TAGS, FLAVOR_TAGS } from '@/types'
 import { candyClass, dishEmoji } from '@/utils/common'
 import { recommendByIngredients } from '@/utils/ai'
 
@@ -20,16 +19,14 @@ const ui = useUiStore()
 
 const search = ref('')
 const selected = ref<string[]>([])
-/**
- * 推荐结果的筛选维度。
+/*
+ * 这里原来还有「口味 / 分类」两排筛选项，与菜谱页完全重复。
  *
- * 原来是「菜系 / 类型」（川菜、汤羹…），那是 `classifyRecipe` 拿菜名正则猜出来的，
- * 既不是数据里的字段，也和菜谱页的筛选项对不上 —— 同一个词在这里有、在那边没有，
- * 用户看到的就是两套互相打架的筛选。现在统一成菜品自己的标签：口味 / 分类，
- * 和菜谱页同一组常量，同一个概念只有一种筛法。
+ * 食材页的入口问题是「我有什么」，菜谱页才是「我要找什么」——
+ * 把口味和分类搬到这里，等于让用户先跳过一道和菜谱页一样的门，
+ * 而真正该问的「盒子里有几样东西」反而被压在下面。
+ * 现在这一页只做一件事：选食材 → 出推荐 → 点进详情看做法。
  */
-const flavor = ref('')
-const category = ref('')
 const savingName = ref('')
 
 const SCENARIOS = [
@@ -68,11 +65,7 @@ function pickedCount(items: string[]): number {
 
 const recommendations = computed<CatalogEntry[]>(() => {
   if (!selected.value.length) return []
-  return recommendByIngredients(selected.value).filter((item) => {
-    if (flavor.value && !flavorList(item).includes(flavor.value)) return false
-    if (category.value && !categoryList(item).includes(category.value)) return false
-    return true
-  })
+  return recommendByIngredients(selected.value)
 })
 
 function toggleIngredient(name: string): void {
@@ -113,7 +106,6 @@ async function collect(entry: CatalogEntry): Promise<void> {
       dish = await dishStore.create({
         name: entry.name,
         steps: entry.steps,
-        videoUrl: '',
         mealTimes: mealsOf(entry),
         flavorTags: flavorList(entry),
         ingredientTags: ingredientList(entry),
@@ -145,7 +137,6 @@ async function openRecipe(entry: CatalogEntry): Promise<void> {
     dish = await dishStore.create({
       name: entry.name,
       steps: entry.steps,
-      videoUrl: '',
       mealTimes: mealsOf(entry),
       flavorTags: flavorList(entry),
       ingredientTags: ingredientList(entry),
@@ -186,51 +177,6 @@ onMounted(() => {
       <span class="search__icon">🔍</span>
       <input v-model="search" class="search__input" type="search" placeholder="搜索食材，如 鸡蛋 / 番茄" />
     </div>
-
-    <!--
-      口味 / 分类放在食材上面，且常显。
-      早先它排在食材分组之后，还只在勾了食材（selected.length）时才出现：
-      用户看到的顺序变成「先挑食材，再发现还能筛」，但口味/分类才是
-      「今天想吃什么路子」的前提，应该先定。
-    -->
-    <section class="filters">
-      <div class="filters__row">
-        <span class="filters__label">口味</span>
-        <div class="filters__scroll">
-          <button type="button" class="chip" :class="{ 'chip--active': !flavor }" @click="flavor = ''">
-            不限
-          </button>
-          <button
-            v-for="f in FLAVOR_TAGS"
-            :key="f"
-            type="button"
-            class="chip"
-            :class="{ 'chip--active': flavor === f }"
-            @click="flavor = flavor === f ? '' : f"
-          >
-            {{ f }}
-          </button>
-        </div>
-      </div>
-      <div class="filters__row">
-        <span class="filters__label">分类</span>
-        <div class="filters__scroll">
-          <button type="button" class="chip" :class="{ 'chip--active': !category }" @click="category = ''">
-            不限
-          </button>
-          <button
-            v-for="c in CATEGORY_TAGS"
-            :key="c"
-            type="button"
-            class="chip"
-            :class="{ 'chip--active': category === c }"
-            @click="category = category === c ? '' : c"
-          >
-            {{ c }}
-          </button>
-        </div>
-      </div>
-    </section>
 
     <div v-if="selected.length" class="selected card">
       <div class="selected__head">
@@ -324,7 +270,7 @@ onMounted(() => {
         <div v-if="!recommendations.length" class="empty">
           <div class="empty__icon">🥲</div>
           <p>这个组合暂时没有合适的做法</p>
-          <p class="small">可以少选一种食材，或放宽上面的口味 / 分类筛选</p>
+          <p class="small">可以少选一种食材再试试</p>
         </div>
 
         <article
@@ -549,42 +495,6 @@ onMounted(() => {
 
 .group {
   margin-bottom: 8px;
-}
-
-.filters {
-  margin-top: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.filters__row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.filters__label {
-  font-size: 12px;
-  color: var(--muted);
-  flex-shrink: 0;
-  width: 28px;
-}
-
-.filters__scroll {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: none;
-}
-
-.filters__scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.filters__scroll .chip {
-  flex-shrink: 0;
 }
 
 .results {

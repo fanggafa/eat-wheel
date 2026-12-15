@@ -210,33 +210,23 @@ check(
   ),
 )
 
-// 筛选必须在食材分组之上，而且没选食材时就要可见。
-// 口味/分类是「今天想吃什么路子」的前提，排在食材下面等于让人先挑食材再发现还能筛。
-const filterPlacement = await page.evaluate(() => {
-  const f = document.querySelector('.filters')
+// 食材页**不再有筛选项**。
+// 早先这里有口味/分类两排筛选，排在食材分组之上，用户得先看完两排筛选项才见到食材 ——
+// 而这一页的用途就一句话：挑一个食材，看它能做什么菜。筛选是菜谱页的事，
+// 两页各摆一套筛选，勾了不生效或者勾了互相打架，都是混乱的来源。
+// 这条断言锁住「不要再长回来」：一旦有人把 .filters 加回食材页，这里立刻红。
+const ingHasFilters = await page.locator('.filters').count()
+check('食材页没有筛选项', ingHasFilters === 0, `.filters 出现了 ${ingHasFilters} 个`)
+
+// 食材页要直接给出「选食材 → 推荐菜品」这条主线：
+// 分组占位、组内是可点的 chip、且分组本身就是页面主体（不是被筛选挤到下面）。
+const ingLayout = await page.evaluate(() => {
   const g = document.querySelector('.groups')
-  if (!f || !g) return { ok: false, why: '元素缺失' }
-  return {
-    ok: f.getBoundingClientRect().top < g.getBoundingClientRect().top,
-    filtersTop: Math.round(f.getBoundingClientRect().top),
-    groupsTop: Math.round(g.getBoundingClientRect().top),
-  }
+  const f = document.querySelector('.filters')
+  if (!g) return { ok: false, why: '缺少 .groups' }
+  return { ok: !f, groupsTop: Math.round(g.getBoundingClientRect().top) }
 })
-check(
-  '筛选排在食材上方',
-  filterPlacement.ok,
-  `filters=${filterPlacement.filtersTop} groups=${filterPlacement.groupsTop}`,
-)
-// 食材页原来用「菜系 / 类型」（川菜、汤羹），那是按菜名正则猜的，既不是数据字段，
-// 也和菜谱页的筛选项对不上 —— 同一个概念两套筛法就是「筛选冲突」的根源。
-// 现在两页统一用菜品自己的标签：口味 / 分类。
-const ingFilterLabels = await page.locator('.filters__label').allInnerTexts()
-check(
-  '食材页用口味/分类筛选',
-  ['口味', '分类'].every((t) => ingFilterLabels.some((r) => r.trim() === t)) &&
-    !ingFilterLabels.some((r) => /菜系|类型/.test(r)),
-  ingFilterLabels.join('/'),
-)
+check('食材分组是页面主体（无筛选占位）', ingLayout.ok, `groupsTop=${ingLayout.groupsTop}`)
 // 选择器必须写对。早先这里写的是 .ingredient-chip（页面上根本没有这个类），
 // count() 为 0 → 整个 if 块被跳过 → 检查项悄悄消失，当时号称 17 项其实缺了这一项。
 // 所以先断言「找得到 chip」，再断言点击后的效果，任何一步找不到都算失败。
@@ -319,9 +309,12 @@ await page.waitForTimeout(700)
 const poolText = await page.locator('body').innerText()
 check('候选池列出预设菜品', poolText.includes('预设'))
 check('预设菜品标注不可删', poolText.includes('预设不可删'))
-// 候选池按食材分组（图7：菜一多就要滑半天）。断言分组标题真的渲染出来了。
+// 候选池一次只渲染**一个**分组。
+// 早先是把所有分组一次铺开（318 道菜 × 152px ≈ 63 屏），点分类跳转要滑半天 ——
+// 改成「点哪一组就只显示哪一组」，列表内容被替换而不是滚动定位。
+// 所以这里断言的是「有且只有一组」，回到平铺会立刻变红。
 const poolGroupCount = await page.locator('.pool-group').count()
-check('候选池按分类分组', poolGroupCount >= 2, `groups=${poolGroupCount}`)
+check('候选池一次只渲染一组（不再平铺 63 屏）', poolGroupCount === 1, `groups=${poolGroupCount}`)
 const jumpCount = await page.locator('.jump__item').count()
 check('候选池有分类跳转条', jumpCount >= 2, `jump=${jumpCount}`)
 await shot('07-pool')

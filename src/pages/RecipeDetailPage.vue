@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDishStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, MEAL_ORDER } from '@/types'
-import { candyClass, copyText, dishEmoji, normalizeUrl } from '@/utils/common'
+import { candyClass, dishEmoji } from '@/utils/common'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import TopBar from '@/components/TopBar.vue'
 
@@ -34,17 +34,6 @@ async function toggleFavorite(): Promise<void> {
   if (!recipe.value) return
   const next = await dishStore.toggleFavorite(recipe.value.id)
   ui.showToast(next ? '已收藏' : '已取消收藏')
-}
-
-async function openVideo(): Promise<void> {
-  if (!recipe.value?.videoUrl) return
-  window.open(normalizeUrl(recipe.value.videoUrl), '_blank', 'noopener,noreferrer')
-}
-
-async function copyVideo(): Promise<void> {
-  if (!recipe.value?.videoUrl) return
-  const ok = await copyText(normalizeUrl(recipe.value.videoUrl))
-  ui.showToast(ok ? '已复制视频链接' : '复制失败，请长按链接手动复制')
 }
 
 /**
@@ -113,15 +102,6 @@ onMounted(() => {
         </button>
       </section>
 
-      <section v-if="recipe.videoUrl" class="card block">
-        <h3 class="block__title">视频做法</h3>
-        <p class="block__url">{{ normalizeUrl(recipe.videoUrl) }}</p>
-        <div class="block__actions">
-          <button type="button" class="btn btn--primary btn--sm" @click="openVideo">打开视频</button>
-          <button type="button" class="btn btn--soft btn--sm" @click="copyVideo">复制链接</button>
-        </div>
-      </section>
-
       <section class="card block">
         <h3 class="block__title">主要食材</h3>
         <p v-if="recipe.ingredientTags.length" class="block__text">{{ recipe.ingredientTags.join('、') }}</p>
@@ -129,7 +109,7 @@ onMounted(() => {
       </section>
 
       <section class="card block">
-        <h3 class="block__title">文字步骤</h3>
+        <h3 class="block__title">制作步骤</h3>
         <ol v-if="steps.length" class="steps">
           <li v-for="(step, i) in steps" :key="i">{{ step }}</li>
         </ol>
@@ -214,19 +194,6 @@ onMounted(() => {
   font-size: 15px;
   font-weight: 700;
   margin-bottom: 8px;
-}
-
-.block__url {
-  font-size: 13px;
-  color: var(--muted);
-  word-break: break-all;
-  line-height: 1.6;
-}
-
-.block__actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
 }
 
 .block__text {

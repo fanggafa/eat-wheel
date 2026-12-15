@@ -261,13 +261,11 @@ onBeforeUnmount(() => {
             <img class="hero__logo" src="/icons/favicon.svg" alt="" width="26" height="26" />
             <span>今天吃什么</span>
           </h1>
-          <!-- 版本徽章贴在标题的右下角（贴着标题行下沿、紧跟标题文字之后），
-               读起来是标题的脚注；不飘到屏幕最右上角去跟「添加菜品」抢位置。 -->
+          <!-- 版本徽章贴在标题的右下角，读起来是标题的脚注，不飘到屏幕最右上角去。 -->
           <span class="hero__version">v{{ version }}</span>
         </div>
         <p class="hero__sub">转一下，交给运气决定</p>
       </div>
-      <router-link to="/pool?add=1" class="btn btn--soft btn--sm hero__add">＋ 添加菜品</router-link>
     </header>
 
     <button type="button" class="filter-bar" @click="drawerVisible = true">
@@ -437,10 +435,6 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   /* 图标自带粉色圆角底，加深一点点阴影才不会被浅色页面背景吃掉边缘 */
   box-shadow: 0 2px 8px rgba(201, 62, 96, 0.22);
-}
-
-.hero__add {
-  flex-shrink: 0;
 }
 
 .hero__version {
