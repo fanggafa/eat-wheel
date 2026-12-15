@@ -507,7 +507,7 @@ if (!spinning.value && Math.cos(mid) < 0) {
 
 ### 7.4 `localStorage` 里的种子版本号
 
-`eat-wheel-seed-version` 记录已灌入的 `SEED_VERSION`。
+`what-to-eat-seed-version` 记录已灌入的 `SEED_VERSION`。
 改了 `seed.ts` 的菜品但没升 `SEED_VERSION`，老用户永远看不到新菜；
 **升了版本号又不会覆盖用户的启停状态和自建菜品**（`seedPresets()` 里显式处理了）。
 
@@ -519,3 +519,39 @@ if (!spinning.value && Math.cos(mid) < 0) {
 
 `vite.config.ts` 用 `base: './'`，配合 hash 路由，可以部署到任意子路径
 （GitHub Pages 的 `/<repo>/` 也不用改配置）。改成 `'/'` 会让子路径部署全线 404。
+
+### 7.7 改名：当前一律全改
+
+仓库名 `eat-wheel` → `what-to-eat`，**所有带 `eat-wheel` 的标识一并改掉**，
+包括写进浏览器持久层的名字：
+
+| 名称 | 当前值 |
+|---|---|
+| GitHub 仓库名 | `what-to-eat` |
+| `package.json` / `package-lock.json` `name` | `what-to-eat` |
+| IndexedDB 名（`src/db/index.ts`） | `what-to-eat-db` |
+| 种子版本键（`SEED_KEY`） | `what-to-eat-seed-version` |
+| 安装提示键（`InstallPrompt.vue`） | `what-to-eat-install-closed` |
+| 目录树根名（README / architecture） | `what-to-eat/` |
+| 界面中文名 | 仍是「今天吃什么」 |
+
+**现在能全改，是因为还没有线上用户。** Pages 此前从未部署成功
+（见 §4.3 与 `deployment.md` §2.2），不存在任何浏览器里存着旧数据。
+
+> ⚠️ **一旦正式发布过，这条规则立刻反转。**
+> IndexedDB 名和 `localStorage` 键就变成**冻结项**：改了等于让所有已有数据读不到，
+> 用户的菜品、菜谱、记录全部消失。届时若真要改名，必须同时写迁移脚本
+> （读旧库 → 写新库 → 删旧库），不能只改常量。
+>
+> **判断标准：这个名字有没有被写进别人的浏览器里。** 没有就随便改，有就冻结。
+
+改名后必须同步的地方：
+
+1. `git remote set-url origin <新地址>`，然后 `git fetch` 验证连通
+2. 代码里硬编码的仓库 URL（本项目只有 `scripts/pr-url.mjs` 的 `REPO` 常量）
+3. 文档里的部署地址（子路径 = 仓库名）
+4. 目录树根名（`README.md` §目录结构、`docs/architecture.md` §十）
+5. `grep -r eat-wheel` 全项目扫一遍，确认没有漏网的旧名
+
+> **已安装的 PWA 需要重新安装**：GitHub Pages 的子路径跟着仓库名走，
+> 地址变了，旧快捷方式会 404。

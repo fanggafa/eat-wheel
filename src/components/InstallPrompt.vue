@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { useInstall } from '@/composables/useInstall'
 
 const { canInstall, installed, standalone, isIOS, install } = useInstall()
-const closed = ref(localStorage.getItem('eat-wheel-install-closed') === '1')
+const closed = ref(localStorage.getItem('what-to-eat-install-closed') === '1')
 
 async function handleInstall(): Promise<void> {
   await install()
@@ -11,7 +11,7 @@ async function handleInstall(): Promise<void> {
 
 function close(): void {
   closed.value = true
-  localStorage.setItem('eat-wheel-install-closed', '1')
+  localStorage.setItem('what-to-eat-install-closed', '1')
 }
 </script>
 
