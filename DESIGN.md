@@ -533,7 +533,7 @@ e2e 监听 `dialog` 事件断言全程触发 0 次原生弹窗。
 
 - [ ] `npm run build` 通过，`vue-tsc` 零错误
 - [ ] `npm run check:palette` 全绿（20 对颜色 ≥ WCAG AA）
-- [ ] `npm run check:data` 全绿（518 道菜 / 90 种食材，标签与食材名合法）
+- [ ] `npm run check:data` 全绿（518 道菜 / 139 种食材，标签与食材名合法）
 - [ ] `npm run check:dist` 全绿（图标齐全、SW 预缓存主资源、`base: './'` 未被改回 `/`）
 - [ ] `npm run check:version` 全绿（版本号合法、未低于最新 tag、无硬编码、已注入产物）
 - [ ] `npm run check:pr` 全绿（模板类型项与分支前缀一一对应、无空板块）
