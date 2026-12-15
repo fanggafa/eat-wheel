@@ -32,7 +32,7 @@ npm run dev          # http://127.0.0.1:5180
 | `npm run check:dist` | 校验构建产物能否安装、离线、子路径部署 |
 | `npm run check:version` | 版本号与 tag 一致性（防版本号漏升） |
 | `npm run check:pr` | PR 模板类型项与分支前缀一一对应（防两套分类走偏） |
-| `npm run e2e` | Playwright 冒烟验收（38 项检查，需开发服务器已启动） |
+| `npm run e2e` | Playwright 冒烟验收（56 项检查，需开发服务器已启动） |
 | `npm run shots` | 出截图到 `shots/` 供人工核对（不做断言） |
 | `npm run pr-url` | 生成预填标题的 compare 链接 + 可复制的改动说明 |
 | `npm run verify` | build + palette + data + dist + version + pr + e2e 串起来跑一遍 |
@@ -111,7 +111,7 @@ what-to-eat/
 │   ├── check-dist.mjs          # 构建产物校验（可安装 / 可离线 / 子路径部署）
 │   ├── check-version.mjs       # 版本号与 tag 一致性校验
 │   ├── shots.mjs               # 截图脚本（只出图供人工核对，不做断言）
-│   └── e2e-check.mjs           # Playwright 冒烟验收脚本（38 项检查）
+│   └── e2e-check.mjs           # Playwright 冒烟验收脚本（56 项检查）
 ├── src/
 │   ├── components/             # WheelCanvas / FilterDrawer / TopBar / BottomNav / InstallPrompt
 │   ├── composables/useInstall.ts  # beforeinstallprompt、iOS 检测、安装状态

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import WheelCanvas from '@/components/WheelCanvas.vue'
 import FilterDrawer from '@/components/FilterDrawer.vue'
@@ -25,6 +25,25 @@ const chosenMeal = ref<MealTime>('lunch')
 const spinning = ref(false)
 const size = ref(300)
 
+/*
+ * 转过一次没有。
+ *
+ * 「再转一次」按钮早先是跟着 resultDish 挂的：结果卡一收起，按钮跟着消失，
+ * 页面退回「点 GO 开始」的初始态 —— 可转盘明明已经停在一个扇区上了，
+ * 用户想再转就得去点盘心的 GO，很别扭。现在转盘转过一次就常驻这个按钮。
+ */
+const hasSpun = ref(false)
+
+/**
+ * 「就吃这个」的记录状态：记住哪道菜记到了哪一餐，同一组合只记一次。
+ *
+ * 早先按钮可以连点，每点一次就写一条，记录页里堆满同名同餐段的重复记录。
+ * 换一道菜或换一个餐段就重新可记 —— 那本来就是另一次「吃」。
+ */
+const loggedDishId = ref('')
+const loggedMeal = ref<MealTime | ''>('')
+const logging = ref(false)
+
 const wheelNames = computed(() => wheelDishes.value.map((d) => d.name))
 const candidates = computed(() => dishStore.filter(filters.value))
 
@@ -43,11 +62,20 @@ const resultMealTimes = computed<MealTime[]>(() => {
   return supported.length ? supported : resultDish.value.mealTimes
 })
 
+/**
+ * 餐段提示。
+ *
+ * 早先只要菜品在「当前时段」不支持就弹一句「这个点通常不吃这个，已按菜品习惯选为午餐」，
+ * 读起来像在指责用户，而且「通常不吃」这种判断本来就没有依据 ——
+ * 数据里只有「这道菜适合哪些餐段」，没有「这个点该不该吃」。
+ * 现在只说事实：默认记到哪一餐，用户可以改。
+ */
 const mealHint = computed(() => {
   if (!resultDish.value) return ''
-  const current = currentMealTime()
-  if (resultDish.value.mealTimes.includes(current)) return ''
-  return `这个点通常不吃这个，已按菜品习惯选为${MEAL_LABELS[chosenMeal.value]}`
+  const supported = resultDish.value.mealTimes.filter((m) => m !== 'snack')
+  if (!supported.length) return ''
+  if (supported.length === 1) return `这道菜一般记在${MEAL_LABELS[supported[0]]}`
+  return ''
 })
 
 function resize(): void {
@@ -62,14 +90,12 @@ function resize(): void {
    *   CHROME = 导航 + 页面上下内边距 + 标题 + 筛选条 + 候选提示 + 转盘提示
    * 这样换机型、改字号、增删一行文案都不用重新调魔数。
    *
-   * 出结果之后还要额外让位给「再转一次」按钮和结果卡片（约 320px），
-   * 否则结果卡一定被推到屏幕外 —— 转盘缩小一点，整组东西才装得进一屏。
+   * 结果卡已经是浮层（Teleport 到 body 的弹窗），不再占页面高度，
+   * 所以这里不用再为它预留 —— 转盘从第一转到第 N 转都是同一个直径。
    */
   const CHROME = 58 + 32 + 78 + 44 + 26 + 24 // ≈ 262px
-  const RESULT_BLOCK = 336 // 再转一次 42 + 结果卡 ~263 + 间距
-  const reserved = CHROME + (resultDish.value ? RESULT_BLOCK : 0)
   const byWidth = window.innerWidth - 56
-  const byHeight = window.innerHeight - reserved
+  const byHeight = window.innerHeight - CHROME
   size.value = Math.round(Math.min(360, Math.max(200, Math.min(byWidth, byHeight))))
 }
 
@@ -79,6 +105,14 @@ function defaultMeal(dish: Dish): MealTime {
   return dish.mealTimes.find((m) => m !== 'snack') ?? dish.mealTimes[0] ?? 'lunch'
 }
 
+/**
+ * 转动转盘。
+ *
+ * 这里只负责「选谁、把扇区排好、开转」——注意不设置 resultDish。
+ * 早先在这里就把 resultDish 赋好了，于是卡片在动效开始的那一刻就挂出来，
+ * 转盘还在转、下面已经摆着结果了，看起来像是「没转就出结果」。
+ * 现在结果一律等 WheelCanvas 的 spin-end 事件（动画真正结束时）再落地。
+ */
 async function spinNow(): Promise<void> {
   if (spinning.value) return
   if (!candidates.value.length) {
@@ -86,11 +120,14 @@ async function spinNow(): Promise<void> {
     return
   }
   spinning.value = true
+  // 每次重转先把旧结果收起来，避免上一张卡片停留在屏幕上
+  resultDish.value = null
   const chosen = pickRandom(candidates.value) as Dish
   const rest = shuffle(candidates.value.filter((d) => d.id !== chosen.id)).slice(0, 11)
   wheelDishes.value = shuffle([chosen, ...rest])
-  resultDish.value = chosen
-  chosenMeal.value = defaultMeal(chosen)
+  // 换了菜就重新可记。不重置的话，上一道的「已记录」会粘在新结果上。
+  loggedDishId.value = ''
+  loggedMeal.value = ''
   await nextTick()
   const index = wheelDishes.value.findIndex((d) => d.id === chosen.id)
   wheelRef.value?.spin(index)
@@ -98,11 +135,22 @@ async function spinNow(): Promise<void> {
 
 function handleSpinEnd(_item: string, index: number): void {
   spinning.value = false
+  hasSpun.value = true
   const dish = wheelDishes.value[index]
   if (dish) {
     resultDish.value = dish
     chosenMeal.value = defaultMeal(dish)
   }
+}
+
+/**
+ * 关掉结果弹窗，回到转盘。
+ *
+ * 点空白处、按 Esc、点「再转一次」都走这里 —— 关掉之后转盘还停在原来的角度，
+ * 用户能看到刚转到的是哪一格，再点 GO 就接着转。
+ */
+function closeResult(): void {
+  resultDish.value = null
 }
 
 function handleCenterClick(): void {
@@ -114,6 +162,8 @@ function applyFilters(next: WheelFilters): void {
   drawerVisible.value = false
   wheelDishes.value = []
   resultDish.value = null
+  // 候选换了，盘面上的扇区已经清空，回到「点 GO 开始」的初始态
+  hasSpun.value = false
 }
 
 function resetFilters(): void {
@@ -121,16 +171,49 @@ function resetFilters(): void {
   drawerVisible.value = false
   wheelDishes.value = []
   resultDish.value = null
+  hasSpun.value = false
 }
 
+/**
+ * 这张结果卡是不是已经记过了。
+ *
+ * **只认菜品，不认餐段**。早先的判据是「菜品 + 餐段」两个都对上才算已记录，
+ * 于是记到午餐之后点一下「晚餐」，按钮又变回可点，再点一次就多写一条 ——
+ * 记录页里出现同一道菜的同一天两条记录。用户看到的正是这个：换成晚餐，
+ * 「就吃这个」又能按了。
+ *
+ * 语义上也不该允许：一次转动是「这一顿吃什么」的一个决定，记完就定了，
+ * 想改餐段就是同一件事没决定好，不该顺手再记一条。真要分开记两餐，
+ * 重新转一次即可（那是另一次决定）。
+ */
+const alreadyLogged = computed(
+  () => loggedDishId.value !== '' && loggedDishId.value === resultDish.value?.id,
+)
+
+/** 主按钮文案：记完之后直接说记到了哪一餐，比只写「已记录」信息量大。 */
+const eatLabel = computed(() => {
+  if (!alreadyLogged.value) return '就吃这个'
+  return loggedMeal.value ? `已记到${MEAL_LABELS[loggedMeal.value]}` : '已记录'
+})
+
 async function eatThis(): Promise<void> {
-  if (!resultDish.value) return
-  await logStore.add({
-    dishName: resultDish.value.name,
-    mealTime: chosenMeal.value,
-    source: 'wheel',
-  })
-  ui.showToast(`已记录到${MEAL_LABELS[chosenMeal.value]}`)
+  const dish = resultDish.value
+  if (!dish || logging.value) return
+  if (alreadyLogged.value) {
+    ui.showToast('这道菜已经记过了，去记录页看看')
+    return
+  }
+  logging.value = true
+  try {
+    await logStore.add({ dishName: dish.name, mealTime: chosenMeal.value, source: 'wheel' })
+    loggedDishId.value = dish.id
+    loggedMeal.value = chosenMeal.value
+    ui.showToast(`已记录到${MEAL_LABELS[chosenMeal.value]}`)
+  } catch {
+    ui.showToast('记录失败，请重试')
+  } finally {
+    logging.value = false
+  }
 }
 
 /**
@@ -146,20 +229,26 @@ function viewRecipe(): void {
   router.push(`/recipes/${dish.id}`)
 }
 
+/* 结果弹窗的 Esc 关闭：桌面端有键盘时不用非得点空白处。 */
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && resultDish.value) closeResult()
+}
+
 onMounted(async () => {
   resize()
   window.addEventListener('resize', resize)
+  window.addEventListener('keydown', onKeydown)
   await dishStore.load()
 })
 
-// 出/清结果都会改变可用高度（结果卡占了位置），转盘要跟着重算直径，
-// 否则第一次转动之后整页就多出一截滚动。
-watch(resultDish, () => {
-  void nextTick(resize)
-})
+/*
+ * 结果改成浮层之后，出结果不再改变页面高度，原先「出结果就重算直径」的
+ * watch 也就不需要了 —— 转盘尺寸现在从第一转到第 N 转完全稳定。
+ */
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resize)
+  window.removeEventListener('keydown', onKeydown)
 })
 </script>
 
@@ -196,7 +285,7 @@ onBeforeUnmount(() => {
       每次从全部 {{ candidates.length }} 道候选中真正随机抽取
     </p>
 
-    <div v-if="candidates.length" class="wheel-wrap" :class="{ 'wheel-wrap--grow': !resultDish }">
+    <div v-if="candidates.length" class="wheel-wrap" :class="{ 'wheel-wrap--grow': !hasSpun }">
       <WheelCanvas
         ref="wheelRef"
         :items="wheelNames"
@@ -204,12 +293,11 @@ onBeforeUnmount(() => {
         @spin-end="handleSpinEnd"
         @center-click="handleCenterClick"
       />
-      <p v-if="!resultDish" class="wheel-hint">点转盘中央的 GO 或下方按钮开始</p>
+      <p v-if="!hasSpun" class="wheel-hint">点转盘中央的 GO 或下方按钮开始</p>
       <button v-else type="button" class="btn btn--primary btn--block spin-again" @click="spinNow">
         再转一次
       </button>
     </div>
-
     <div v-else class="card empty">
       <div class="empty__icon">🍽️</div>
       <p>当前筛选条件下没有候选菜品</p>
@@ -218,43 +306,71 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <section v-if="resultDish" class="card result">
-      <div class="result__head">
-        <span class="result__emoji">{{ dishEmoji(resultDish.name) }}</span>
-        <div>
-          <h2 class="result__name">{{ resultDish.name }}</h2>
-          <p class="result__tags">
-            <span
-              v-for="tag in [...resultDish.flavorTags, ...resultDish.categoryTags]"
-              :key="tag"
-              class="tag"
-              :class="candyClass(tag)"
-              >{{ tag }}</span
-            >
-          </p>
+    <!--
+      结果是弹窗，不是页面里的一段。
+
+      早先它作为普通 section 挂在转盘下面，而且 spinNow 一开始就把 resultDish
+      赋值了，于是转盘刚起转、卡片就已经在下面摆好了（用户报「还没停就弹出来」）。
+      现在只有 handleSpinEnd（动画真正结束）才赋值，并且以居中弹窗呈现：
+      点空白处 / 按 Esc 收起，回到转盘原位，转盘保持刚才停下的角度，
+      再点 GO 或「再转一次」就接着转。这样「看一眼结果」和「继续转」不打架。
+    -->
+    <Teleport to="body">
+      <Transition name="result">
+        <div v-if="resultDish" class="result-mask" @click.self="closeResult">
+          <section class="card result" role="dialog" aria-modal="true">
+            <button type="button" class="result__close" aria-label="关闭" @click="closeResult">✕</button>
+            <div class="result__head">
+              <span class="result__emoji">{{ dishEmoji(resultDish.name) }}</span>
+              <div>
+                <h2 class="result__name">{{ resultDish.name }}</h2>
+                <p class="result__tags">
+                  <span
+                    v-for="tag in [...resultDish.flavorTags, ...resultDish.categoryTags]"
+                    :key="tag"
+                    class="tag"
+                    :class="candyClass(tag)"
+                    >{{ tag }}</span
+                  >
+                </p>
+              </div>
+            </div>
+
+            <p class="result__label">记到哪一餐？</p>
+            <div class="chips result__meals">
+              <button
+                v-for="meal in resultMealTimes"
+                :key="meal"
+                type="button"
+                class="chip"
+                :class="{ 'chip--active': chosenMeal === meal }"
+                :disabled="alreadyLogged"
+                @click="chosenMeal = meal"
+              >
+                {{ MEAL_LABELS[meal] }}
+              </button>
+            </div>
+            <p v-if="mealHint" class="result__hint">{{ mealHint }}</p>
+
+            <div class="result__actions">
+              <button
+                type="button"
+                class="btn btn--primary"
+                style="flex: 1"
+                :class="{ 'btn--done': alreadyLogged }"
+                :disabled="logging"
+                @click="eatThis"
+              >
+                {{ eatLabel }}
+              </button>
+              <button type="button" class="btn btn--ghost" @click="viewRecipe">看做法</button>
+            </div>
+
+            <button type="button" class="result__again" @click="closeResult">不是这道，回转盘再转</button>
+          </section>
         </div>
-      </div>
-
-      <p class="result__label">记到哪一餐？</p>
-      <div class="chips result__meals">
-        <button
-          v-for="meal in resultMealTimes"
-          :key="meal"
-          type="button"
-          class="chip"
-          :class="{ 'chip--active': chosenMeal === meal }"
-          @click="chosenMeal = meal"
-        >
-          {{ MEAL_LABELS[meal] }}
-        </button>
-      </div>
-      <p v-if="mealHint" class="result__hint">{{ mealHint }}</p>
-
-      <div class="result__actions">
-        <button type="button" class="btn btn--primary" style="flex: 1" @click="eatThis">就吃这个</button>
-        <button type="button" class="btn btn--ghost" @click="viewRecipe">看做法</button>
-      </div>
-    </section>
+      </Transition>
+    </Teleport>
 
     <FilterDrawer
       :visible="drawerVisible"
@@ -431,11 +547,77 @@ onBeforeUnmount(() => {
   max-width: 320px;
 }
 
+/* —— 结果弹窗 ---------------------------------------------------------- */
+
+/* 遮罩铺满视口、居中放结果卡；点遮罩本身（self）收起，回到底下的转盘。 */
+.result-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 20px;
+  background: rgba(58, 47, 51, 0.34);
+}
+
 .result {
-  margin-top: 16px;
-  animation: slideUp 0.25s ease;
+  position: relative;
+  width: 100%;
+  max-width: 340px;
+  margin: 0;
+  padding: 22px 20px 16px;
   /* 结果卡是「被抽中」的那张，用一圈树莓描边把它从普通卡片里区分出来 */
   border: 1.5px solid rgba(249, 185, 200, 0.85);
+  box-shadow: 0 10px 34px rgba(201, 62, 96, 0.22);
+}
+
+.result__close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+/* 弹窗底部的「再转一次」：比主按钮轻，避免和「就吃这个」抢注意力 */
+.result__again {
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.result-enter-active,
+.result-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.result-enter-active .result,
+.result-leave-active .result {
+  transition: transform 0.2s ease;
+}
+
+.result-enter-from,
+.result-leave-to {
+  opacity: 0;
+}
+
+.result-enter-from .result,
+.result-leave-to .result {
+  transform: scale(0.94) translateY(8px);
 }
 
 .result__head {

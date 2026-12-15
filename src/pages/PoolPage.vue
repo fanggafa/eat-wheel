@@ -11,6 +11,7 @@ import {
   type Dish,
   type MealTime,
 } from '@/types'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import TopBar from '@/components/TopBar.vue'
 import { candyClass } from '@/utils/common'
 import { INGREDIENT_GROUPS } from '@/db/knowledge'
@@ -199,12 +200,26 @@ async function toggleEnabled(dish: Dish): Promise<void> {
   }
 }
 
-async function removeDish(dish: Dish): Promise<void> {
+/**
+ * 删除自建菜品。
+ *
+ * 二次确认走自绘弹层而不是 window.confirm：PWA 以 standalone 模式启动时
+ * 系统会静默拦掉 confirm 并返回 false，点了看起来没反应。
+ */
+const pendingRemoveDish = ref<Dish | null>(null)
+
+function removeDish(dish: Dish): void {
   if (dish.isPreset) {
     ui.showToast('预设菜品不可删除')
     return
   }
-  if (!window.confirm(`删除自建菜品「${dish.name}」？`)) return
+  pendingRemoveDish.value = dish
+}
+
+async function confirmRemoveDish(): Promise<void> {
+  const dish = pendingRemoveDish.value
+  pendingRemoveDish.value = null
+  if (!dish) return
   try {
     await dishStore.remove(dish.id)
     ui.showToast('已删除')
@@ -447,6 +462,20 @@ watch(
         </div>
       </div>
     </transition>
+
+    <ConfirmDialog
+      :open="Boolean(pendingRemoveDish)"
+      title="删除这道菜？"
+      :message="
+        pendingRemoveDish
+          ? `「${pendingRemoveDish.name}」会从候选池和菜谱一起移除，不可恢复。`
+          : ''
+      "
+      confirm-text="删除"
+      danger
+      @confirm="confirmRemoveDish"
+      @cancel="pendingRemoveDish = null"
+    />
   </div>
 </template>
 

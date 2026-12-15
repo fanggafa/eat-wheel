@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { useLogStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, MEAL_ORDER, type MealLog, type MealTime } from '@/types'
 import { candyClass, dateKey, formatDateLabel, formatTime } from '@/utils/common'
@@ -135,8 +136,23 @@ async function commitEdit(log: MealLog): Promise<void> {
   }
 }
 
-async function removeLog(log: MealLog): Promise<void> {
-  if (!window.confirm(`删除「${log.dishName}」这条记录？`)) return
+/**
+ * 删除一条记录。
+ *
+ * 这里原本用 window.confirm 做二次确认，但 PWA 从主屏图标启动（standalone）
+ * 时系统会静默拦掉 confirm 并直接返回 false，用户看到的就是「点删除没反应」。
+ * 改成自绘弹层后，任何运行模式下都能点到。
+ */
+const pendingDelete = ref<MealLog | null>(null)
+
+function askRemoveLog(log: MealLog): void {
+  pendingDelete.value = log
+}
+
+async function confirmRemoveLog(): Promise<void> {
+  const log = pendingDelete.value
+  pendingDelete.value = null
+  if (!log) return
   try {
     await logStore.remove(log.id)
     if (editingId.value === log.id) cancelEdit()
@@ -230,7 +246,7 @@ onMounted(() => {
                 </div>
                 <div class="log__actions">
                   <button type="button" class="log__action" @click="startEdit(log)">编辑</button>
-                  <button type="button" class="log__action log__action--danger" @click="removeLog(log)">删除</button>
+                  <button type="button" class="log__action log__action--danger" @click="askRemoveLog(log)">删除</button>
                 </div>
               </template>
             </li>
@@ -322,7 +338,7 @@ onMounted(() => {
               </div>
               <div class="log__actions">
                 <button type="button" class="log__action" @click="startEdit(log)">编辑</button>
-                <button type="button" class="log__action log__action--danger" @click="removeLog(log)">删除</button>
+                <button type="button" class="log__action log__action--danger" @click="askRemoveLog(log)">删除</button>
               </div>
             </template>
           </li>
@@ -331,6 +347,16 @@ onMounted(() => {
     </template>
 
     <button type="button" class="fab" @click="router.push('/logs/add')">＋ 记一笔</button>
+
+    <ConfirmDialog
+      :open="Boolean(pendingDelete)"
+      title="删除这条记录？"
+      :message="pendingDelete ? `「${pendingDelete.dishName}」会从记录里移除，不可恢复。` : ''"
+      confirm-text="删除"
+      danger
+      @confirm="confirmRemoveLog"
+      @cancel="pendingDelete = null"
+    />
   </div>
 </template>
 

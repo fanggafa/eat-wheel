@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import TopBar from '@/components/TopBar.vue'
 import { useInstall } from '@/composables/useInstall'
 import { useDishStore, useLogStore, useUiStore } from '@/stores'
@@ -40,8 +41,20 @@ const storageHint = computed(
     `${dishStore.dishes.length} 道菜（其中 ${dishStore.favorites.length} 道已收藏） · ${logStore.allLogs.length} 条记录`,
 )
 
-async function clearAll(): Promise<void> {
-  if (!window.confirm('清空所有饮食记录？菜谱和候选菜品不会动。')) return
+/**
+ * 清空记录。
+ *
+ * 二次确认走自绘弹层而不是 window.confirm：PWA 以 standalone 模式启动时
+ * 系统会静默拦掉 confirm 并返回 false，点了看起来没反应。
+ */
+const confirmingClear = ref(false)
+
+function askClearAll(): void {
+  confirmingClear.value = true
+}
+
+async function confirmClearAll(): Promise<void> {
+  confirmingClear.value = false
   try {
     await logStore.clearAll()
     ui.showToast('已清空记录')
@@ -110,7 +123,7 @@ function exportData(): void {
           <span class="row__hint">JSON</span>
           <span class="row__arrow">›</span>
         </button>
-        <button type="button" class="row row--danger" @click="clearAll">
+        <button type="button" class="row row--danger" @click="askClearAll">
           <span class="row__icon">🧹</span>
           <span class="row__label">清空饮食记录</span>
           <span class="row__arrow">›</span>
@@ -130,6 +143,16 @@ function exportData(): void {
       </div>
       <p class="group__note">转一下，交给运气决定。</p>
     </section>
+
+    <ConfirmDialog
+      :open="confirmingClear"
+      title="清空所有记录？"
+      message="菜谱和候选池里的菜不会动，只清掉饮食记录，不可恢复。"
+      confirm-text="清空"
+      danger
+      @confirm="confirmClearAll"
+      @cancel="confirmingClear = false"
+    />
   </div>
 </template>
 

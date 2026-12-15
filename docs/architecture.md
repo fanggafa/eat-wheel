@@ -189,27 +189,34 @@ function filter(params: Partial<DishFilterParams>): Dish[] {
 **先写 DB → 再 `load(true)` 强制重读**。不维护「本地数组 + DB」两份状态，
 避免写了一半的不一致。数据量只有几十到几百条，重读的成本可以忽略。
 
-## 六、页面层：8 个页面 + 5 个组件
+## 六、页面层：10 个页面 + 5 个组件
 
 ```
 src/pages/
-├── WheelPage.vue          383 行  转盘
-├── IngredientsPage.vue    501 行  食材选做法
-├── RecipesPage.vue        342 行  菜谱列表
-├── RecipeDetailPage.vue   191 行  菜谱详情
-├── RecipeEditPage.vue     208 行  菜谱新建/编辑（同一组件）
-├── LogsPage.vue           590 行  记录（今日概览 + 时间线 + 历史）
+├── WheelPage.vue          656 行  转盘（结果卡是停稳后弹出的浮层）
+├── IngredientsPage.vue    728 行  食材选做法
+├── RecipesPage.vue        441 行  菜谱列表
+├── RecipeDetailPage.vue   252 行  菜谱详情
+├── RecipeEditPage.vue     211 行  菜谱新建/编辑（同一组件）
+├── LogsPage.vue           618 行  记录（今日概览 + 时间线 + 历史）
 ├── LogAddPage.vue         125 行  独立记一笔（新建/编辑共用）
-├── MyPage.vue             263 行  我的
-└── PoolPage.vue           548 行  候选池管理
+├── MyPage.vue             202 行  我的
+├── PoolPage.vue           823 行  候选池管理
+└── SettingsPage.vue       232 行  设置（安装 / 数据 / 清空记录）
 
 src/components/
-├── WheelCanvas.vue        225 行  Canvas 2D 转盘（纯绘制 + 动画）
-├── FilterDrawer.vue       228 行  三维筛选抽屉
-├── TopBar.vue              78 行  返回 + 标题 + 右侧插槽
-├── BottomNav.vue           79 行  5 项底部导航
-└── InstallPrompt.vue       78 行  安装提示条（文档流内，非 fixed）
+├── WheelCanvas.vue        232 行  Canvas 2D 转盘（纯绘制 + 动画）
+├── FilterDrawer.vue       234 行  三维筛选抽屉
+├── ConfirmDialog.vue      141 行  自绘二次确认弹层（替代 window.confirm）
+├── TopBar.vue              88 行  返回 + 标题 + 右侧插槽
+└── BottomNav.vue           79 行  5 项底部导航
 ```
+
+`ConfirmDialog` 存在的原因值得单独记一笔：它要替代的不是「丑一点的 confirm」，
+而是**一个在 PWA standalone 模式下不工作的 confirm**。iOS 添加到主屏、Android TWA
+启动时系统会静默拦掉 `window.confirm` 并返回 `false`，于是删除按钮点了没反应 ——
+用户看到的是「删除按钮是没用的」，而代码逻辑本身完全正确。
+所以这不只是样式统一，是功能可用性问题。
 
 **新建 / 编辑共用组件、集中在同一文件里** 是刻意的：
 `RecipeEditPage` 靠 `route.params.id` 判断模式，`LogAddPage` 同理。
@@ -345,16 +352,16 @@ what-to-eat/
 │   ├── check-pr.mjs            PR 模板类型项与分支前缀一致性校验
 │   ├── pr-url.mjs              生成预填标题的 compare 链接 + 改动说明
 │   ├── shots.mjs               截图脚本（人工核对视觉用，输出到 shots/）
-│   └── e2e-check.mjs           Playwright 冒烟验收（38 项）
+│   └── e2e-check.mjs           Playwright 冒烟验收（56 项）
 ├── src/
 │   ├── components/             5 个共享组件
 │   ├── composables/useInstall.ts   安装状态（单例，模块级 ref）
 │   ├── db/                     index.ts / seed.ts / knowledge.ts
-│   ├── pages/                  8 个页面
+│   ├── pages/                  10 个页面
 │   ├── router/index.ts         12 条路由 + 兜底
 │   ├── stores/index.ts         4 个 Pinia store
 │   ├── types/index.ts          类型与标签常量
-│   ├── utils/                  common.ts（工具）/ ai.ts（本地推荐的皮）
+│   ├── utils/                  common.ts（工具）/ wheel.ts（转盘角度数学）/ ai.ts（本地推荐的皮）
 │   ├── App.vue                 布局、更新提示、Toast、安装提示
 │   ├── main.ts                 启动
 │   └── style.css               设计变量 + 共享类

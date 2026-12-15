@@ -54,6 +54,20 @@ page.on('console', (msg) => {
 })
 page.on('pageerror', (err) => consoleErrors.push('pageerror: ' + err.message))
 
+/*
+ * 原生 confirm 一律记一次账。
+ *
+ * PWA 以 standalone 模式启动时（iOS 添加到主屏、Android TWA）系统会静默拦掉
+ * window.confirm 并返回 false，于是「删除」点了没反应。所以应用里不该再出现
+ * 原生 confirm —— 所有二次确认都走自绘的 ConfirmDialog。这里直接监听 dialog
+ * 事件，只要触发过就算失败。
+ */
+let nativeDialogs = 0
+page.on('dialog', async (d) => {
+  nativeDialogs++
+  await d.accept().catch(() => {})
+})
+
 async function shot(name) {
   await page.screenshot({ path: resolve(SHOTS, name + '.png'), fullPage: false })
 }
@@ -109,16 +123,58 @@ if (resultVisible) {
 await shot('02-result')
 
 // 3. 就吃这个 → 写入记录
+// 连点 5 次只能落 1 条：早先 eatThis 没有任何守卫，5 次点击写了 5 行，
+// 记录页看起来就是「重复记录」。这里直接以记录条数为准，不看按钮文案。
 const eatBtn = page.getByRole('button', { name: /就吃这个/ })
 if (await eatBtn.count()) {
-  await eatBtn.first().click()
-  await page.waitForTimeout(700)
+  for (let i = 0; i < 5; i++) {
+    await eatBtn.first().click({ force: true }).catch(() => {})
+  }
+  await page.waitForTimeout(900)
+}
+
+/*
+ * 记完之后换餐段，不能再记一次。
+ *
+ * 早先的判据是「菜品 + 餐段」都对上才算已记录，于是点了「晚餐」按钮又变回可点，
+ * 再记一条 —— 用户报的就是这个：换成晚餐，「就吃这个」又能按了。
+ * 这里绕过 disabled 直接派发 click，模拟最坏情况下的误触。
+ */
+if (await page.locator('.result__meals .chip').count()) {
+  const eatTextAfter = await page.locator('.result__actions .btn--primary').innerText()
+  check('记完后按钮显示记到哪一餐', /已记到(早餐|午餐|晚餐)/.test(eatTextAfter), eatTextAfter)
+  await page.evaluate(() => {
+    const chips = [...document.querySelectorAll('.result__meals .chip')]
+    if (chips[1]) chips[1].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    const b = document.querySelector('.result__actions .btn--primary')
+    for (let i = 0; i < 5; i++) b?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  await page.waitForTimeout(900)
 }
 await page.goto(BASE + '/#/logs', { waitUntil: 'networkidle' })
-await page.waitForTimeout(800)
+await page.waitForTimeout(900)
+const logCount = await page.locator('.log__action--danger').count()
+check('连点「就吃这个」只写一条记录', logCount === 1, `记录 ${logCount} 条`)
+check('换餐段也不会重复记录', logCount === 1, `记录 ${logCount} 条`)
 const logsText = await page.locator('body').innerText()
 check('记录页出现转盘写入的记录', /转盘/.test(logsText), logsText.slice(0, 300))
 await shot('03-logs')
+
+// 删除走自绘弹层，而不是 window.confirm。
+// PWA 从主屏图标以 standalone 模式启动时，系统会静默拦掉 confirm 并返回 false，
+// 于是「删除」按钮点了没反应 —— 这是用户实际报过的现象，必须由 e2e 看住。
+if (logCount > 0) {
+  await page.locator('.log__action--danger').first().click()
+  await page.waitForTimeout(500)
+  const dialogShown = await page.locator('.confirm').count()
+  check('删除先出自绘确认弹层', dialogShown === 1, `弹层 ${dialogShown} 个`)
+  if (dialogShown) {
+    await page.locator('.confirm .btn--danger').click()
+    await page.waitForTimeout(900)
+    const after = await page.locator('.log__action--danger').count()
+    check('确认后记录真的被删掉', after === logCount - 1, `${logCount} → ${after}`)
+  }
+}
 
 // 4. 记录页行内新增（不跳转）
 const urlBefore = page.url()
@@ -354,11 +410,31 @@ if (wheelCanvasBox) {
     wheelCanvasBox.x + wheelCanvasBox.width / 2,
     wheelCanvasBox.y + wheelCanvasBox.height / 2,
   )
-  await page.waitForTimeout(3600)
+
+  /*
+   * 结果必须是「转盘停稳之后」才弹出来的浮层。
+   *
+   * 早先 spinNow 一开始就把 resultDish 赋值了，卡片在动效启动那一刻就挂出来，
+   * 用户的观感是「还没停就出结果」。动画时长 2.8–3.3s，这里在 1.2s 处采样：
+   * 那一刻必须还没有弹窗，3.6s 之后必须有。
+   */
+  await page.waitForTimeout(1200)
+  const early = await page.locator('.result-mask').count()
+  await page.waitForTimeout(2400)
+  const late = await page.locator('.result-mask').count()
+  check('结果等转盘停稳才弹出', early === 0 && late === 1, `1.2s=${early} 3.6s=${late}`)
+
   const resultOverflow = await page.evaluate(
     () => document.documentElement.scrollHeight - window.innerHeight,
   )
   check('转盘页有结果时不溢出', resultOverflow <= 2, `溢出 ${resultOverflow}px`)
+
+  // 点空白处收起弹窗，应当回到转盘，且「再转一次」还在（转盘已经停在某格上）
+  await page.mouse.click(195, 40)
+  await page.waitForTimeout(500)
+  const closed = await page.locator('.result-mask').count()
+  const againVisible = await page.locator('.spin-again').count()
+  check('点空白处收起结果回到转盘', closed === 0 && againVisible === 1, `弹窗=${closed} 再转=${againVisible}`)
 
   // 「再转一次」必须水平居中。.btn 是 inline-flex，margin:auto 不生效，
   // 一旦有人改回 margin-left/right，按钮会贴在左边（实测过左 16 / 右 54）。
@@ -400,6 +476,11 @@ for (let i = 0; i < 3; i++) {
   await again.click()
   await page.waitForTimeout(3900)
   settleSectors.push(await pointerSector())
+  // 结果弹窗会盖住「再转一次」，收起后才能点下一轮
+  if (await page.locator('.result-mask').count()) {
+    await page.mouse.click(195, 40)
+    await page.waitForTimeout(500)
+  }
 }
 const distinct = new Set(settleSectors.filter(Boolean)).size
 check(
@@ -462,6 +543,8 @@ if (await backBtn.count()) {
 await sub.close()
 
 check('无控制台错误', consoleErrors.length === 0, consoleErrors.slice(0, 5).join(' | '))
+// 全程不该触发任何原生 confirm/alert：PWA standalone 下它们会被静默拦掉。
+check('全程没用到原生 confirm', nativeDialogs === 0, `触发 ${nativeDialogs} 次`)
 
 console.log(results.join('\n'))
 console.log(`\n${results.length - failed}/${results.length} passed`)
