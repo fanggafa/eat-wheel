@@ -622,38 +622,36 @@ watch(
   box-shadow: 0 6px 18px rgba(201, 62, 96, 0.26);
 }
 
+/* 弹层居中，不再贴底。
+   贴底 + max-height:88vh 时，表单字段一多（菜名/时段/口味/食材/分类）就把
+   底部「添加到候选池」按钮顶出屏幕 —— 截图里按钮被切掉一半，点都点不到。
+   居中之后上下各留安全边距，内容超出由 .sheet__body 滚动，按钮永远可见。 */
 .sheet-mask {
   position: fixed;
   inset: 0;
   background: rgba(58, 47, 51, 0.34);
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
+  padding: 20px 16px;
   z-index: 70;
 }
 
 .sheet {
   width: 100%;
   max-width: 520px;
-  max-height: 88vh;
+  max-height: 100%;
   background: var(--card);
-  border-radius: 24px 24px 0 0;
+  border-radius: 24px;
   display: flex;
   flex-direction: column;
-  padding-bottom: var(--safe-bottom);
   overflow: hidden;
-  box-shadow: 0 -8px 30px rgba(201, 62, 96, 0.14);
+  box-shadow: 0 8px 30px rgba(201, 62, 96, 0.18);
 }
 
-/* 顶部小把手：底部弹层的通用语汇，一眼就知道「这是可以往下拖走的」。
-   纯装饰，不承担拖拽逻辑（拖拽留给后续，现在主要靠 ✕ 和点遮罩关闭）。 */
+/* 居中弹层不需要「往下拖走」的把手语汇，去掉把手与顶部的圆角暗示 */
 .sheet__grab {
-  width: 40px;
-  height: 4px;
-  border-radius: 999px;
-  background: #e8dade;
-  margin: 10px auto 2px;
-  flex-shrink: 0;
+  display: none;
 }
 
 .sheet__head {
@@ -721,6 +719,13 @@ watch(
   grid-template-columns: 1fr 1.6fr;
   gap: 10px;
   padding-top: 4px;
+  /* 按钮组钉在滚动区底部：表单字段再长也只滚上面那部分，
+     「添加到候选池」永远停在弹层底部，不会被滚出屏幕。 */
+  position: sticky;
+  bottom: 0;
+  background: var(--card);
+  padding-bottom: 4px;
+  margin-top: auto;
 }
 
 .required {

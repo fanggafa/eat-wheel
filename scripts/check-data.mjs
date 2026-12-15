@@ -43,8 +43,8 @@ const groups = [...groupBlock.matchAll(/title: '([^']+)'[\s\S]*?items: \[([^\]]*
 const knownIngredients = new Set(groups.flatMap((g) => g.items))
 const ingredientTotal = knownIngredients.size
 
-if (groups.length === 5) ok(`食材分为 ${groups.length} 组`)
-else fail(`食材应为 5 组，实际 ${groups.length} 组`)
+if (groups.length === 8) ok(`食材分为 ${groups.length} 组`)
+else fail(`食材应为 8 组，实际 ${groups.length} 组`)
 
 const dupIngredient = groups.flatMap((g) => g.items).filter((x, i, a) => a.indexOf(x) !== i)
 if (!dupIngredient.length) ok(`${ingredientTotal} 种食材无重名`)

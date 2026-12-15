@@ -1,4 +1,4 @@
-# 架构与数据流
+﻿# 架构与数据流
 
 > 说明「代码怎么组织、数据从哪来到哪去、每个模块负责什么」。
 > 代码规范见 [conventions](conventions.md)，部署见 [deployment](deployment.md)。
@@ -124,7 +124,7 @@ async function seedPresets(): Promise<void> {
 | 数据 | 数量 | 来源 |
 |---|---|---|
 | 预设菜品 | **67** | `src/db/seed.ts` 的 `SEED_TUPLES` |
-| 食材 | **30**（5 组） | `src/db/knowledge.ts` 的 `INGREDIENT_GROUPS` |
+| 食材 | **80**（8 组） | `src/db/knowledge.ts` 的 `INGREDIENT_GROUPS` |
 | 本地做法 | **101** | `src/db/knowledge.ts` 的 `RAW` |
 
 `SEED_TUPLES` 用紧凑元组存：`[菜名, 餐段码(b/l/d), 口味, 食材, 分类]`，多值用 `/` 分隔，
@@ -322,7 +322,7 @@ what-to-eat/
 │   ├── check-pr.mjs            PR 模板类型项与分支前缀一致性校验
 │   ├── pr-url.mjs              生成预填标题的 compare 链接 + 改动说明
 │   ├── shots.mjs               截图脚本（人工核对视觉用，输出到 shots/）
-│   └── e2e-check.mjs           Playwright 冒烟验收（31 项）
+│   └── e2e-check.mjs           Playwright 冒烟验收（35 项）
 ├── src/
 │   ├── components/             5 个共享组件
 │   ├── composables/useInstall.ts   安装状态（单例，模块级 ref）

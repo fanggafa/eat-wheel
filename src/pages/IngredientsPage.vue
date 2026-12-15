@@ -131,6 +131,62 @@ onMounted(() => {
       <input v-model="search" class="search__input" type="search" placeholder="搜索食材，如 鸡蛋 / 番茄" />
     </div>
 
+    <!--
+      菜系 / 类型放到食材上面。
+      原来它排在食材分组之后，而且只在勾了食材（selected.length）才出现：
+      用户看到的先后顺序变成了「先挑食材，再发现还能按菜系筛」，
+      但菜系/类型才是「今天想吃什么路子」的前提，应该先定。
+      现在提到顶部并常显，选不选具体食材都能先收窄范围。
+    -->
+    <section class="filters">
+      <div class="filters__row">
+        <span class="filters__label">菜系</span>
+        <div class="filters__scroll">
+          <button
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': cuisine === '不限' }"
+            @click="cuisine = '不限'"
+          >
+            不限
+          </button>
+          <button
+            v-for="c in CUISINES"
+            :key="c"
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': cuisine === c }"
+            @click="cuisine = c"
+          >
+            {{ c }}
+          </button>
+        </div>
+      </div>
+      <div class="filters__row">
+        <span class="filters__label">类型</span>
+        <div class="filters__scroll">
+          <button
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': dishType === '不限' }"
+            @click="dishType = '不限'"
+          >
+            不限
+          </button>
+          <button
+            v-for="d in DISH_TYPES"
+            :key="d"
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': dishType === d }"
+            @click="dishType = d"
+          >
+            {{ d }}
+          </button>
+        </div>
+      </div>
+    </section>
+
     <div v-if="selected.length" class="selected card">
       <div class="selected__head">
         <span class="small muted">已选 {{ selected.length }} 种</span>
@@ -215,55 +271,6 @@ onMounted(() => {
     </section>
 
     <template v-if="selected.length">
-      <section class="filters">
-        <div class="filters__row">
-          <span class="filters__label">菜系</span>
-          <div class="filters__scroll">
-            <button
-              type="button"
-              class="chip"
-              :class="{ 'chip--active': cuisine === '不限' }"
-              @click="cuisine = '不限'"
-            >
-              不限
-            </button>
-            <button
-              v-for="c in CUISINES"
-              :key="c"
-              type="button"
-              class="chip"
-              :class="{ 'chip--active': cuisine === c }"
-              @click="cuisine = c"
-            >
-              {{ c }}
-            </button>
-          </div>
-        </div>
-        <div class="filters__row">
-          <span class="filters__label">类型</span>
-          <div class="filters__scroll">
-            <button
-              type="button"
-              class="chip"
-              :class="{ 'chip--active': dishType === '不限' }"
-              @click="dishType = '不限'"
-            >
-              不限
-            </button>
-            <button
-              v-for="d in DISH_TYPES"
-              :key="d"
-              type="button"
-              class="chip"
-              :class="{ 'chip--active': dishType === d }"
-              @click="dishType = d"
-            >
-              {{ d }}
-            </button>
-          </div>
-        </div>
-      </section>
-
       <section class="results">
         <h2 class="section-title">
           推荐做法 <small>{{ recommendations.length }} 条</small>
@@ -419,7 +426,7 @@ onMounted(() => {
   align-items: center;
   min-height: 40px;
   /* 左内边距多留 10px 给选中态的竖条，右内边距烧掉角标位置，
-     文字区域才不会被角标挤成两行（「肉禽水产」四个字必须一行放得下）。 */
+     文字区域才不会被角标挤成两行（「豆制品」三个字也要一行放得下）。 */
   padding: 8px 20px 8px 10px;
   border-radius: 12px;
   font-size: 13px;
