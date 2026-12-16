@@ -45,7 +45,7 @@ import { categoryList, flavorList, ingredientList, mealsOf, type CatalogEntry } 
  * 老库不重灌的话，分类字段里还会留着「疗养餐」「夜宵」这两个已经不存在的值，
  * 菜谱卡上会显示一个删不掉的分类；面也还挂在主食里。
  */
-export const SEED_VERSION = 16
+export const SEED_VERSION = 17
 
 /**
  * 把详细菜谱并进条目。

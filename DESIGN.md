@@ -242,9 +242,9 @@ interface SuggestedRecipe {
 
 ### 4.3.1 详细做法
 
-`details.ts` 按菜名挂接三段内容：`prep`（食材用量）、`steps`（带小标题的步骤）、`tips`（小贴士）。**532 道有详细版**，其余退回 `catalog-rows.ts` 里的简版做法只作为缺失时的兜底（`mergeEntry()` 优先用详细版）。
+`details.ts` 按菜名挂接三段内容：`prep`（食材用量）、`steps`（带小标题的步骤）、`tips`（小贴士）。**888 道全部有详细版**（1.10.1 补齐），`catalog-rows.ts` 的简版做法作为兜底保留只作为缺失时的兜底（`mergeEntry()` 优先用详细版）。
 
-- 为什么单独一个文件：这段数据约 645 KB，和菜谱表一起会被首屏顶过 400 KB 门禁。`db/index.ts` 在灌种子时**动态 import** 一次，Rollup 切成独立 chunk，Service Worker 照常预缓存，离线可用，只是不占首屏。
+- 为什么单独一个文件：这段数据约 1138 KB，和菜谱表一起会被首屏顶过 400 KB 门禁。`db/index.ts` 在灌种子时**动态 import** 一次，Rollup 切成独立 chunk，Service Worker 照常预缓存，离线可用，只是不占首屏。
 - 键是菜名，与 `catalog.ts` 逐字一致。写错就静悄悄退回简版，界面上看不出异常，所以 `check:data` 断言名字必须能对上。
 - `check:data` 还断言：每道详细版不少于 5 步、2 项食材；每个步骤都带 `小标题：`（冒号前不超过 12 字）；每项食材都写成 `食材：用量`。
 
