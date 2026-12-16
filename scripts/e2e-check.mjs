@@ -190,6 +190,54 @@ if (await addInput.count()) {
 }
 await shot('04-logs-added')
 
+// 4.1 历史视图按月折叠。
+// 早先是「一个日期一个标题、全部平铺」，记满一年就是 365 个小标题排下去，
+// 往上找上个月那顿得滑十几屏 —— 用户报的「记录多了要滑动半天」。
+// 现在两层折叠：月标题一行，点开才铺出日分组，默认只开最近一个月。
+{
+  const historyTab = page.locator('.tabs__item', { hasText: '历史' })
+  if (await historyTab.count()) {
+    await historyTab.click()
+    await page.waitForTimeout(700)
+
+    const monthHeads = page.locator('.month__head')
+    const monthCount = await monthHeads.count()
+    check('历史视图按月折叠', monthCount > 0, `月标题 ${monthCount} 个`)
+
+    if (monthCount > 0) {
+      // 默认只展开最近一个月：不展开时整页高度应该远小于「全摊开」的量级。
+      const openBodies = await page.locator('.month__body').count()
+      check('默认只展开最近一个月', openBodies <= 1, `展开 ${openBodies} 个月`)
+
+      const firstPressed = await monthHeads.first().getAttribute('aria-expanded')
+      check('最近一个月默认是展开态', firstPressed === 'true', `aria-expanded=${firstPressed}`)
+
+      // 点一下要能收起来，再点一下要能展开回来
+      await monthHeads.first().click()
+      await page.waitForTimeout(500)
+      const afterCollapse = await monthHeads.first().getAttribute('aria-expanded')
+      check('点月标题可以收起', afterCollapse === 'false', `aria-expanded=${afterCollapse}`)
+
+      await monthHeads.first().click()
+      await page.waitForTimeout(500)
+      const afterExpand = await monthHeads.first().getAttribute('aria-expanded')
+      check('再点一下可以展开', afterExpand === 'true', `aria-expanded=${afterExpand}`)
+
+      // 历史不能再渲染成一条无界长列表：月标题必须比日分组少得多，
+      // 全部摊平时这两个数会相等（一天一个标题）。
+      const dayTitles = await page.locator('.day__title').count()
+      check(
+        '月标题数量少于日标题（不是平铺）',
+        monthCount <= dayTitles || dayTitles === 0,
+        `月 ${monthCount} / 日 ${dayTitles}`,
+      )
+    }
+    await shot('04b-logs-history')
+  } else {
+    check('记录页有历史视图入口', false)
+  }
+}
+
 // 5. 菜谱页
 await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
@@ -312,13 +360,21 @@ if (chipCount > 0) {
   const favGlyph = (await page.locator('.recipe .fav').first().innerText()).trim()
   check('收藏后按钮变实心', favGlyph === '★', `glyph=${favGlyph}`)
 
-  // 菜谱页「只看收藏」必须能看到它
+  // 菜谱页「只看收藏」必须能看到它。
+  // 它是硕果仅存的那个筛选了（排序、最近添加、食材都删了），所以单独做成开关按钮，
+  // 不再是 .chip —— 混在一排筛选里反而看不出它管的是「范围」不是「条件」。
   await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
   await page.waitForTimeout(900)
-  await page.locator('.chip', { hasText: '只看收藏' }).first().click()
+  const favToggleBtn = page.locator('.favtoggle')
+  check('只看收藏是独立开关', (await favToggleBtn.count()) === 1)
+  await favToggleBtn.click()
   await page.waitForTimeout(800)
+  const favOn = await favToggleBtn.getAttribute('aria-pressed')
+  check('点开关后 aria-pressed 变成 true', favOn === 'true', `aria-pressed=${favOn}`)
   const favListText = await page.locator('body').innerText()
   check('只看收藏里能看到刚收藏的菜', favListText.includes(recName), recName)
+  await favToggleBtn.click()
+  await page.waitForTimeout(500)
 
   // 推荐卡片必须能点进详情。openRecipe 一度定义了却从没绑到模板上（死代码），
   // 用户点卡片毫无反应，所以这条要真点一次并核对 URL 与做法内容。
@@ -358,51 +414,23 @@ const jumpCount = await page.locator('.jump__item').count()
 check('候选池有分类跳转条', jumpCount >= 2, `jump=${jumpCount}`)
 await shot('07-pool')
 
-// 添加弹层必须居中，且「添加到候选池」按钮要在屏幕内。
-// 贴底 + 表单字段多的时候，按钮会被顶出视口（截图里只露出半截），点都点不到。
-await page.goto(BASE + '/#/pool?add=1', { waitUntil: 'networkidle' })
-await page.waitForTimeout(900)
-const sheetGeo = await page.evaluate(() => {
-  const sheet = document.querySelector('.sheet')
-  const btn = document.querySelector('.sheet__foot .btn--primary')
-  if (!sheet || !btn) return { ok: false, why: '元素缺失' }
-  const s = sheet.getBoundingClientRect()
-  const b = btn.getBoundingClientRect()
-  return {
-    ok: Math.abs(s.top - (window.innerHeight - s.bottom)) <= 3 && b.bottom <= window.innerHeight && b.top >= 0,
-    topGap: Math.round(s.top),
-    bottomGap: Math.round(window.innerHeight - s.bottom),
-    btnBottom: Math.round(b.bottom),
-    viewportH: window.innerHeight,
-  }
-})
-check(
-  '添加弹层居中且按钮在屏内',
-  sheetGeo.ok,
-  `上 ${sheetGeo.topGap} / 下 ${sheetGeo.bottomGap}，按钮底 ${sheetGeo.btnBottom} / 屏高 ${sheetGeo.viewportH}`,
-)
-
-// 加菜必须同时落一条同名菜谱：只写 dishes 的话，菜谱页永远看不到这道菜，
-// 用户会以为「加了菜却没有菜谱，还得再加一次」。
-const NEW_DISH = '验收测试番茄牛腩'
-await page.locator('.sheet input[type="text"]').first().fill(NEW_DISH)
-await page.locator('.sheet .chip', { hasText: '晚餐' }).first().click()
-await page.locator('.sheet__foot .btn--primary').click()
-await page.waitForTimeout(1200)
-await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
-await page.waitForTimeout(900)
-const recipesAfterAdd = await page.locator('body').innerText()
-check('加菜后菜谱页出现同名菜谱', recipesAfterAdd.includes(NEW_DISH), recipesAfterAdd.slice(0, 160))
+// 「加菜」整条链路已经删掉了：候选池只做停用/收藏，菜谱从 518 道预设里来。
+// 早先池里能现加一道菜，加完还得再落一条同名菜谱，两头维护、菜谱页的「最近添加」
+// 也跟着变成一个月都没新数据的死区。这里锁住「不要再长回来」。
+const addEntryCount = await page.locator('.sheet, .topbar-add, .topbar__right a[href*="add"]').count()
+check('候选池没有加菜入口了', addEntryCount === 0, `残留 ${addEntryCount} 个`)
+const poolHasTip = (await page.locator('body').innerText()).includes('不能删除')
+check('候选池说明改成只停用不删除', poolHasTip)
 
 // 8. 我的页
 await page.goto(BASE + '/#/my', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
 const myText = await page.locator('body').innerText()
-// 加菜只有一个入口，就在候选池里。早先「添加菜品」大卡片和「候选池管理」行
-// 同时指向 /pool，用户看到的是「两个候选池」，还得猜区别。
+// 候选池只有一个入口。早先「添加菜品」大卡片和「候选池管理」行同时指向 /pool，
+// 用户看到的是「两个候选池」，还得猜区别；加菜删掉后那张卡片也一起没了。
 const poolLinks = await page.locator('a[href*="/pool"]').count()
 check('我的页只有一个候选池入口', poolLinks === 1, `pool 链接数=${poolLinks}`)
-check('候选池入口带加菜能力', myText.includes('候选池管理'))
+check('候选池入口叫候选池管理', myText.includes('候选池管理'))
 // 安装入口从「页面顶部横幅」挪进了设置页（顶部横幅会把整页顶出屏幕，见 §3.1）。
 // 所以这里断言的是「我的页能进设置」，安装本体在下一段单独验。
 check('我的页有设置入口', myText.includes('设置'), myText.slice(0, 200))
@@ -543,21 +571,56 @@ check(
   `圆角 ${barGeo.radius} / 左 ${barGeo.inset} / 宽 ${barGeo.width} / 屏 ${barGeo.vw}`,
 )
 
-// 菜谱页：卡片自带收藏按钮，且默认不替用户选中排序
+// 菜谱页：卡片自带收藏按钮；筛选只留口味/分类，常用项优先、其余收进「更多」
 await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
 await page.waitForTimeout(1100)
 const favBtnCount = await page.locator('.recipe__fav').count()
 check('菜谱卡片有收藏按钮', favBtnCount > 0, `按钮数 ${favBtnCount}`)
-const defaultSort = await page.evaluate(() =>
-  [...document.querySelectorAll('.filters__sort-btns .chip--active')].map((e) => e.textContent.trim()),
-)
-check('默认不选中排序', defaultSort.length === 0, `选中 ${JSON.stringify(defaultSort)}`)
+
+// 排序和「最近添加」都删了：加菜入口没了之后，最近添加永远是空的死区；
+// 「按菜名」用户也看不懂为什么需要它。只剩「只看收藏」，单独做成一个开关。
+const sortBtns = await page.locator('.filters__sort-btns').count()
+check('排序按钮已删除', sortBtns === 0, `残留 ${sortBtns} 个`)
+const favToggle = page.locator('.favtoggle')
+check('只看收藏做成了独立开关', (await favToggle.count()) === 1)
+
 const filterRows = await page.locator('.filters__label').allInnerTexts()
 check(
-  '菜谱页筛选齐全（口味/食材/分类）',
-  ['口味', '食材', '分类'].every((t) => filterRows.some((r) => r.trim() === t)),
+  '菜谱页筛选只剩口味/分类',
+  ['口味', '分类'].every((t) => filterRows.some((r) => r.trim() === t)) &&
+    !filterRows.some((r) => r.trim() === '食材'),
   filterRows.join('/'),
 )
+
+// 筛选不能超出屏幕。用户报的就是这个：一屏塞不下的筛选项被切在右边，
+// 后面的选项根本看不见。改成「常用 5 项 + 更多」两段之后，
+// 默认态下所有可见 chip 的右边缘都必须落在视口内。
+const chipOverflow = await page.evaluate(() => {
+  const vw = document.documentElement.clientWidth
+  const bad = [...document.querySelectorAll('.filters .chip')]
+    .filter((el) => el.getBoundingClientRect().width > 0)
+    .map((el) => ({ text: el.textContent.trim(), right: Math.round(el.getBoundingClientRect().right) }))
+    .filter((c) => c.right > vw + 1)
+  return { vw, bad }
+})
+check(
+  '菜谱页筛选不超出屏幕',
+  chipOverflow.bad.length === 0,
+  `屏宽 ${chipOverflow.vw}，越界 ${JSON.stringify(chipOverflow.bad.slice(0, 3))}`,
+)
+
+// 「更多」必须真能展开出被折叠的选项，否则常用之外的筛选等于不存在。
+const moreBtn = page.locator('.chip--more').first()
+check('筛选有「更多」展开入口', (await moreBtn.count()) > 0)
+if (await moreBtn.count()) {
+  const beforeRest = await page.locator('.filters__chips--rest .chip').count()
+  await moreBtn.click()
+  await page.waitForTimeout(400)
+  const afterRest = await page.locator('.filters__chips--rest .chip').count()
+  check('点更多会展开其余筛选', afterRest > beforeRest, `${beforeRest} → ${afterRest}`)
+  await moreBtn.click()
+  await page.waitForTimeout(300)
+}
 await shot('09-recipes-filters')
 
 // 9. 直接打开子页，返回不退出应用

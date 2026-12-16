@@ -52,21 +52,20 @@ bootstrap()
 
 ## 三、路由表
 
-hash 模式（`createWebHashHistory`），共 **12 条 + 1 条兜底**：
+hash 模式（`createWebHashHistory`），共 **11 条 + 1 条兜底**：
 
 | 路径 | 组件 | `meta.nav` | 说明 |
 |---|---|---|---|
 | `/` | `WheelPage` | ✅ | 转盘 |
 | `/ingredients` | `IngredientsPage` | ✅ | 食材选做法 |
 | `/recipes` | `RecipesPage` | ✅ | 菜谱列表 |
-| `/recipes/new` | `RecipeEditPage` | — | 新建（支持 `?name=xxx` 预填） |
 | `/recipes/:id/edit` | `RecipeEditPage` | — | 编辑 |
 | `/recipes/:id` | `RecipeDetailPage` | — | 详情 |
 | `/logs` | `LogsPage` | ✅ | 记录 |
 | `/logs/add` | `LogAddPage` | — | 独立新增页 |
 | `/logs/:id/edit` | `LogAddPage` | — | 独立编辑页 |
 | `/my` | `MyPage` | ✅ | 我的 |
-| `/pool` | `PoolPage` | — | 候选池（`?add=1` 自动开表单） |
+| `/pool` | `PoolPage` | — | 候选池（启停 / 收藏） |
 | `/settings` | `SettingsPage` | — | 设置（安装、数据、关于） |
 | `/:pathMatch(.*)*` | → `/` | — | 兜底重定向 |
 
@@ -85,7 +84,7 @@ history 模式刷新子路由必然 404。hash 模式配合 `base: './'`，部�
 
 | 表 | keyPath | 索引 | 用途 |
 |---|---|---|---|
-| `dishes` | `id` | — | 全部菜品（预设 + 自建），做法、收藏都是它自己的字段 |
+| `dishes` | `id` | — | 全部菜品（来自 catalog 的预设），做法、收藏都是它自己的字段 |
 | `mealLogs` | `id` | `by-dateKey`、`by-loggedAt` | 饮食记录 |
 
 **一道菜只有一行。** v1 时期 `dishes` 与 `recipes` 是两张表，靠 `dishName` 同名隐式关联，
@@ -157,7 +156,7 @@ Rollup 把它切成独立 chunk，只在播种那一次加载。Service Worker �
 三条必须保住的语义：
 
 1. **用户的启停与收藏不能被刷掉** —— 写入时用旧记录的 `isEnabled` / `isFavorite` 覆盖种子默认值。
-2. **自建菜品绝不能被删** —— 删除只在 `isPreset === true` 范围内进行。
+2. **预设菜品绝不能被删** —— 删除的准入条件是 `isPreset === false`（早期版本留下的自建记录）。
 3. **用户改过的做法不被空值覆盖** —— `steps` / `prep` / `tips` 都写成
    `dish.x || old?.x || ''`：新种子没这段内容时保留用户填的，而不是清空。
 

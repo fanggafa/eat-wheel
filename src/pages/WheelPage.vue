@@ -5,7 +5,8 @@ import WheelCanvas from '@/components/WheelCanvas.vue'
 import FilterDrawer from '@/components/FilterDrawer.vue'
 import { useDishStore, useLogStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, type Dish, type MealTime, type WheelFilters } from '@/types'
-import { candyClass, currentMealTime, dishEmoji, pickRandom, shuffle } from '@/utils/common'
+import { candyClass, currentMealTime, pickRandom, shuffle } from '@/utils/common'
+import { dishIcon } from '@/utils/dish-icon'
 
 const router = useRouter()
 const dishStore = useDishStore()
@@ -319,7 +320,7 @@ onBeforeUnmount(() => {
           <section class="card result" role="dialog" aria-modal="true">
             <button type="button" class="result__close" aria-label="关闭" @click="closeResult">✕</button>
             <div class="result__head">
-              <span class="result__emoji">{{ dishEmoji(resultDish.name) }}</span>
+              <span class="result__emoji">{{ dishIcon(resultDish.name, resultDish.ingredientTags) }}</span>
               <div>
                 <h2 class="result__name">{{ resultDish.name }}</h2>
                 <p class="result__tags">

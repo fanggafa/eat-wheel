@@ -327,6 +327,86 @@ ul {
   color: var(--candy-taro-ink);
 }
 
+/*
+ * 马卡龙版 chip。
+ *
+ * 菜谱页的口味筛选直接套 `.tag--*` 会拿到一套浅底深字，但那是**标签**的样式
+ * （11px、无边框、无交互反馈），当按钮用太小。这里给 chip 补一份同色系的
+ * 浅底 + 边框 + 选中加深，颜色语义与标签一致：
+ * 「辣」在卡片上是 berry，在筛选里也是 berry，扫一眼就认得出。
+ *
+ * 未选中用很淡的底，选中才把糖果色铺满 —— 十几个彩色 chip 全亮着
+ * 会把列表压得没有重点。
+ */
+.chip.tag--berry,
+.chip.tag--peach,
+.chip.tag--lemon,
+.chip.tag--mint,
+.chip.tag--sky,
+.chip.tag--taro {
+  border-color: transparent;
+}
+
+.chip.tag--berry {
+  background: rgba(249, 185, 200, 0.34);
+  color: var(--candy-berry-ink);
+}
+
+.chip.tag--peach {
+  background: rgba(255, 211, 182, 0.42);
+  color: var(--candy-peach-ink);
+}
+
+.chip.tag--lemon {
+  background: rgba(255, 234, 167, 0.46);
+  color: var(--candy-lemon-ink);
+}
+
+.chip.tag--mint {
+  background: rgba(184, 230, 206, 0.42);
+  color: var(--candy-mint-ink);
+}
+
+.chip.tag--sky {
+  background: rgba(195, 224, 247, 0.46);
+  color: var(--candy-sky-ink);
+}
+
+.chip.tag--taro {
+  background: rgba(220, 208, 245, 0.46);
+  color: var(--candy-taro-ink);
+}
+
+.chip.tag--berry.chip--active {
+  background: var(--candy-berry);
+  border-color: rgba(142, 47, 70, 0.28);
+}
+
+.chip.tag--peach.chip--active {
+  background: var(--candy-peach);
+  border-color: rgba(143, 65, 27, 0.28);
+}
+
+.chip.tag--lemon.chip--active {
+  background: var(--candy-lemon);
+  border-color: rgba(130, 96, 15, 0.28);
+}
+
+.chip.tag--mint.chip--active {
+  background: var(--candy-mint);
+  border-color: rgba(39, 99, 65, 0.28);
+}
+
+.chip.tag--sky.chip--active {
+  background: var(--candy-sky);
+  border-color: rgba(42, 95, 143, 0.28);
+}
+
+.chip.tag--taro.chip--active {
+  background: var(--candy-taro);
+  border-color: rgba(95, 75, 147, 0.28);
+}
+
 /* —— 表单 ---------------------------------------------------------------- */
 
 .field {

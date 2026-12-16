@@ -106,9 +106,7 @@ await shot('11-ingredients-result', '/#/ingredients', '.page', async () => {
     await page.waitForTimeout(500)
   }
 })
-await shot('12-pool-add', '/#/pool?add=1', '.sheet')
-await shot('13-recipe-new', '/#/recipes/new', '.form')
-await shot('14-log-add', '/#/logs/add', '.page')
+await shot('12-log-add', '/#/logs/add', '.page')
 
 await browser.close()
 console.log(`\n截图已输出到 ${outDir}`)

@@ -2,15 +2,10 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { INGREDIENT_GROUPS } from '@/db/knowledge'
-import {
-  type CatalogEntry,
-  categoryList,
-  flavorList,
-  ingredientList,
-  mealsOf,
-} from '@/db/catalog'
+import { type CatalogEntry, ingredientList } from '@/db/catalog'
 import { useDishStore, useUiStore } from '@/stores'
-import { candyClass, dishEmoji } from '@/utils/common'
+import { candyClass } from '@/utils/common'
+import { dishIcon } from '@/utils/dish-icon'
 import { recommendByIngredients } from '@/utils/ai'
 
 const router = useRouter()
@@ -129,24 +124,18 @@ function applyScenario(items: string[]): void {
  * 而是找到池里那条把 isFavorite 打开。这样候选池、菜谱页、我的页读到的是同一个状态，
  * 不会出现「食材页显示已收藏、菜谱页却是空的」。
  *
- * 万一池里还没有这道菜（新版 catalog 加了条但目前库里没灌到），就建一条，
- * 保证「推荐 → 收藏 → 转盘」这条链路不断。
+ * 池里一定有这条（catalog 全量灌进 dishes 了），找不到只可能是种子还没跑完 ——
+ * 这时候不再现建一条：自建菜品没有 catalog 的分类和食材，进来就是个找不着的孤儿。
  */
 async function collect(entry: CatalogEntry): Promise<void> {
   if (savingName.value) return
   savingName.value = entry.name
   try {
     await dishStore.load()
-    let dish = dishStore.byName(entry.name)
+    const dish = dishStore.byName(entry.name)
     if (!dish) {
-      dish = await dishStore.create({
-        name: entry.name,
-        steps: entry.steps,
-        mealTimes: mealsOf(entry),
-        flavorTags: flavorList(entry),
-        ingredientTags: ingredientList(entry),
-        categoryTags: categoryList(entry),
-      })
+      ui.showToast('数据还没准备好，稍后再试')
+      return
     }
     if (dish.isFavorite) {
       ui.showToast('已经收藏过了')
@@ -164,20 +153,15 @@ async function collect(entry: CatalogEntry): Promise<void> {
 /**
  * 看做法：跳这道菜自己的详情页，和候选池、转盘点进去是同一个页面。
  *
- * 正常情况下池里一定有这条（catalog 全量灌进去了），万一没有就现建一条 ——
- * 推荐卡片上明明写着做法，点进去却跳候选池，是说不通的。
+ * 推荐卡片上明明写着做法，点进去却跳候选池，是说不通的；
+ * 如果池里确实没有（种子没跑完），退回食材页顶部而不是现建一条空菜谱。
  */
 async function openRecipe(entry: CatalogEntry): Promise<void> {
-  let dish = dishStore.byName(entry.name)
+  await dishStore.load()
+  const dish = dishStore.byName(entry.name)
   if (!dish) {
-    dish = await dishStore.create({
-      name: entry.name,
-      steps: entry.steps,
-      mealTimes: mealsOf(entry),
-      flavorTags: flavorList(entry),
-      ingredientTags: ingredientList(entry),
-      categoryTags: categoryList(entry),
-    })
+    ui.showToast('数据还没准备好，稍后再试')
+    return
   }
   router.push(`/recipes/${dish.id}`)
 }
@@ -347,7 +331,7 @@ onMounted(() => {
           @keydown.enter="openRecipe(recipe)"
         >
           <div class="recipe__head">
-            <span class="recipe__emoji">{{ dishEmoji(recipe.name) }}</span>
+            <span class="recipe__emoji">{{ dishIcon(recipe.name, ingredientList(recipe)) }}</span>
             <div class="recipe__title">
               <div class="recipe__name-row">
                 <h3>{{ recipe.name }}</h3>

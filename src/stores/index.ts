@@ -53,38 +53,6 @@ export const useDishStore = defineStore('dishes', () => {
     await load(true)
   }
 
-  /**
-   * 新建一道菜。
-   *
-   * `videoUrl` / `prep` / `tips` 都是可选并在这里兜底成空串：
-   * 界面上要么没有这个输入框（videoUrl），要么允许留空（食材准备、小贴士），
-   * 让每个调用方（编辑页、食材页收藏/看做法、候选池快速添加）各自补一遍纯噪音。
-   */
-  async function create(
-    input: Omit<
-      Dish,
-      'id' | 'isPreset' | 'isEnabled' | 'isFavorite' | 'createdAt' | 'videoUrl' | 'prep' | 'tips'
-    > & {
-      videoUrl?: string
-      prep?: string
-      tips?: string
-    },
-  ): Promise<Dish> {
-    const dish: Dish = {
-      videoUrl: '',
-      prep: '',
-      tips: '',
-      ...input,
-      id: uid('dish-'),
-      isPreset: false,
-      isEnabled: true,
-      isFavorite: false,
-      createdAt: Date.now(),
-    }
-    await save(dish)
-    return dish
-  }
-
   function byId(id: string): Dish | undefined {
     return dishes.value.find((d) => d.id === id)
   }
@@ -123,7 +91,6 @@ export const useDishStore = defineStore('dishes', () => {
     load,
     filter,
     save,
-    create,
     toggle,
     toggleFavorite,
     byId,

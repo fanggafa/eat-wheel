@@ -167,6 +167,9 @@ export function candyClass(tag: string): string {
 `router.replace({ path: '/pool' })` 抹掉 query，`fullPath` 一变整页重挂载 ——
 **刚打开的加菜表单被瞬间关掉**，功能完全不可用。
 
+> 加菜表单后来整条删了（菜品只来自 catalog），但这条规则不能跟着删：
+> 任何**会 replace 掉自己 query 的页面**都还适用同一条约束。`key` 保持 `route.path`。
+
 > 这个 bug 在 E2E 里看不出来（E2E 只断言页面文本），是截图核对时发现的。
 > 教训：**改 `router-view` 的 key 策略必须把「会 replace query 的页面」全过一遍。**
 
@@ -208,11 +211,11 @@ npm run verify   # = build && check:palette && check:data && check:dist && check
 |---|---|---|---|
 | 类型 + 构建 | `npm run build` | `vue-tsc --noEmit` 零错误 + 构建产物含 SW | ~15s |
 | 配色对比度 | `npm run check:palette` | 20 对颜色 WCAG AA | <1s |
-| 菜品数据 | `npm run check:data` | 7 项断言：食材名、标签合法性、餐段码 | <1s |
+| 菜品数据 | `npm run check:data` | 16 项断言：食材名、标签合法性、餐段码、每道菜都有专属图标 | <1s |
 | 构建产物 | `npm run check:dist` | 19 项断言：可安装、可离线、可子路径部署 | <1s |
 | 版本一致性 | `npm run check:version` | 5 项：SemVer 合法、tag 不回退、无硬编码、注入生效、文档含打 tag 步骤 | <1s |
 | PR 模板一致 | `npm run check:pr` | 7 项：类型项与 §5.4 前缀一一对应、每项标版本位、板块齐全、无空板块 | <1s |
-| 冒烟 E2E | `npm run e2e` | 38 项：转盘、结果、写记录、行内新增、菜谱、食材（含选中高亮、推荐命中、收藏后进池）、候选池（含加菜同步建菜谱）、我的（单一候选池入口）、返回、控制台零报错 | ~25s |
+| 冒烟 E2E | `npm run e2e` | 62 项：转盘、结果、写记录、行内新增、菜谱（含筛选不越界、更多可展开）、食材（含选中高亮、推荐命中、收藏后进池）、候选池（无加菜残留）、记录页（月折叠）、我的（单一候选池入口）、返回、控制台零报错 | ~30s |
 
 **为什么把产物校验单独抽出来**：`npm run build` 成功不等于「能装、能离线」。
 少一个 maskable 图标、`sw.js` 没预缓存主资源、`base` 被改回 `'/'`、
@@ -247,7 +250,7 @@ npm run e2e
 
 ### 4.2 E2E 断言必须写在「用户能看见的东西」上
 
-现有 38 项全部断言 DOM 文本或元素数量，不断言内部状态。
+现有 62 项全部断言 DOM 文本或元素数量，不断言内部状态。
 好处是重构实现不影响测试；代价是**纯交互 bug 抓不到**（见 §3.1 的加菜表单事故）。
 
 **所以涉及交互的改动，除了跑 E2E，还必须截图人工核对。**

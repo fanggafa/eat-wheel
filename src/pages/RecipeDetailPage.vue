@@ -3,7 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDishStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, MEAL_ORDER } from '@/types'
-import { candyClass, dishEmoji } from '@/utils/common'
+import { candyClass } from '@/utils/common'
+import { dishIcon } from '@/utils/dish-icon'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import TopBar from '@/components/TopBar.vue'
 
@@ -105,7 +106,7 @@ onMounted(() => {
 
     <template v-if="recipe">
       <section class="card hero">
-        <span class="hero__emoji">{{ dishEmoji(recipe.name) }}</span>
+        <span class="hero__emoji">{{ dishIcon(recipe.name, recipe.ingredientTags) }}</span>
         <h2 class="hero__name">{{ recipe.name }}</h2>
         <div v-if="recipe.flavorTags.length || mealLabels.length" class="hero__tags">
           <span v-for="t in recipe.flavorTags" :key="t" class="tag" :class="candyClass(t)">{{ t }}</span>

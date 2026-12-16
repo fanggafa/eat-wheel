@@ -20,12 +20,6 @@ const routes: RouteRecordRaw[] = [
     meta: { nav: true, title: '菜谱' },
   },
   {
-    path: '/recipes/new',
-    name: 'recipe-new',
-    component: () => import('@/pages/RecipeEditPage.vue'),
-    meta: { nav: false, title: '新建菜谱' },
-  },
-  {
     path: '/recipes/:id/edit',
     name: 'recipe-edit',
     component: () => import('@/pages/RecipeEditPage.vue'),

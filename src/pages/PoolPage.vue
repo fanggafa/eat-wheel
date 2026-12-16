@@ -1,23 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
 import { useDishStore, useUiStore } from '@/stores'
-import {
-  CATEGORY_TAGS,
-  DISH_MEAL_TIMES,
-  FLAVOR_TAGS,
-  INGREDIENT_TAGS,
-  MEAL_LABELS,
-  type Dish,
-  type MealTime,
-} from '@/types'
+import { DISH_MEAL_TIMES, INGREDIENT_TAGS, MEAL_LABELS, type Dish } from '@/types'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import TopBar from '@/components/TopBar.vue'
 import { candyClass } from '@/utils/common'
 import { groupOfDishIngredients } from '@/db/knowledge'
 
-const route = useRoute()
-const router = useRouter()
 const dishStore = useDishStore()
 
 const ui = useUiStore()
@@ -133,90 +122,7 @@ function pickGroup(key: string): void {
   window.scrollTo({ top: 0, behavior: 'auto' })
 }
 
-// —— 新增底部弹层 ——
-const sheetVisible = ref(false)
-const saving = ref(false)
-const nameInput = ref<HTMLInputElement | null>(null)
-
-const form = reactive({
-  name: '',
-  steps: '',
-  mealTimes: [] as MealTime[],
-  flavorTags: [] as string[],
-  ingredientTags: [] as string[],
-  categoryTags: [] as string[],
-})
-
-function resetForm(): void {
-  form.name = ''
-  form.steps = ''
-  form.mealTimes = []
-  form.flavorTags = []
-  form.ingredientTags = []
-  form.categoryTags = []
-}
-
-function openSheet(): void {
-  resetForm()
-  sheetVisible.value = true
-  void nextTick(() => nameInput.value?.focus())
-}
-
-function closeSheet(): void {
-  if (saving.value) return
-  sheetVisible.value = false
-}
-
-function toggleIn(list: string[], value: string): void {
-  const idx = list.indexOf(value)
-  if (idx >= 0) list.splice(idx, 1)
-  else list.push(value)
-}
-
-function toggleMeal(meal: MealTime): void {
-  const idx = form.mealTimes.indexOf(meal)
-  if (idx >= 0) form.mealTimes.splice(idx, 1)
-  else form.mealTimes.push(meal)
-}
-
-/**
- * 保证候选池里的每道菜在菜谱表里都有对应记录。
- *
- * 早先添加菜品只写 dishes 表，于是「候选池有这道菜、菜谱页却没有」——
- * 用户会以为加菜品和加菜谱是两件要做两次的事。这里统一成一件事：
- * 加菜 → 同时落一条空步骤的同名菜谱，做法留给用户之后补。
- * 已经存在同名菜谱就不覆盖，免得把用户写好的步骤冲掉。
- */
-
-async function submitForm(): Promise<void> {
-  const name = form.name.trim()
-  if (!name) {
-    ui.showToast('请填写菜名')
-    return
-  }
-  if (!form.mealTimes.length) {
-    ui.showToast('请选择所属时段')
-    return
-  }
-  saving.value = true
-  try {
-    await dishStore.create({
-      name,
-      steps: form.steps.trim(),
-      mealTimes: DISH_MEAL_TIMES.filter((m) => form.mealTimes.includes(m)),
-      flavorTags: form.flavorTags.slice(),
-      ingredientTags: form.ingredientTags.slice(),
-      categoryTags: form.categoryTags.slice(),
-    })
-    ui.showToast(`已添加「${name}」，马上就能转到`)
-    sheetVisible.value = false
-    resetForm()
-  } catch {
-    ui.showToast('添加失败，请重试')
-  } finally {
-    saving.value = false
-  }
-}
+// —— 自建菜品 ——
 
 async function toggleEnabled(dish: Dish): Promise<void> {
   try {
@@ -266,34 +172,12 @@ function mealSummary(dish: Dish): string {
 
 onMounted(async () => {
   await dishStore.load()
-  await consumeAddQuery()
 })
-
-/**
- * `/pool?add=1` 要自动弹出加菜表单。
- * 处理完立刻把 query 抹掉，避免刷新时又弹一次。
- * 现在 App.vue 的 router-view 按 path 做 key，抹 query 不会重挂页面，
- * 但「已经在 /pool 再点加菜」不会触发 onMounted，所以再 watch 一次。
- */
-async function consumeAddQuery(): Promise<void> {
-  if (route.query.add !== '1') return
-  await router.replace({ path: '/pool' })
-  openSheet()
-}
-
-watch(
-  () => route.query.add,
-  () => void consumeAddQuery(),
-)
 </script>
 
 <template>
   <div class="page page--with-topbar page--no-nav">
-    <TopBar title="候选池管理" fallback="/my">
-      <template #right>
-        <button type="button" class="topbar-add" @click="openSheet">＋ 添加</button>
-      </template>
-    </TopBar>
+    <TopBar title="候选池管理" fallback="/my" />
 
     <div class="chips pool-filter">
       <button
@@ -308,11 +192,11 @@ watch(
       </button>
     </div>
 
-    <p class="pool-tip">预设菜品可以停用，不能删除；自建菜品随时可删。</p>
+    <p class="pool-tip">预设菜品可以停用，不能删除；停用后不会再转到。</p>
 
     <div v-if="!dishes.length" class="card empty">
       <div class="empty__icon">🍽️</div>
-      <p v-if="filter === 'custom'">还没有自建的菜，点右上角「＋ 添加」试试</p>
+      <p v-if="filter === 'custom'">还没有自建的菜</p>
       <p v-else>这里还没有菜品</p>
     </div>
 
@@ -396,111 +280,6 @@ watch(
       </div>
     </template>
 
-    <transition name="sheet">
-      <div v-if="sheetVisible" class="sheet-mask" @click.self="closeSheet">
-        <div class="sheet" role="dialog" aria-modal="true" aria-label="添加菜品">
-          <div class="sheet__grab" aria-hidden="true"></div>
-
-          <header class="sheet__head">
-            <div class="sheet__heading">
-              <h2 class="sheet__title">添加一道菜</h2>
-              <p class="sheet__sub">填个菜名、选好时段就能加，其余可以以后再说</p>
-            </div>
-            <button type="button" class="sheet__close" aria-label="关闭" @click="closeSheet">✕</button>
-          </header>
-
-          <form class="sheet__body" @submit.prevent="submitForm">
-            <!-- 必填段：只有这两项卡住提交，所以单独成组，其余都划到「选填」里 -->
-            <div class="field">
-              <span class="field__label">菜名 <em class="required">*</em></span>
-              <input
-                ref="nameInput"
-                v-model="form.name"
-                class="input"
-                type="text"
-                placeholder="比如：红烧排骨"
-                required
-              />
-            </div>
-
-            <div class="field">
-              <span class="field__label">哪个时段吃 <em class="required">*</em></span>
-              <div class="chips">
-                <button
-                  v-for="meal in DISH_MEAL_TIMES"
-                  :key="meal"
-                  type="button"
-                  class="chip"
-                  :class="{ 'chip--active': form.mealTimes.includes(meal) }"
-                  @click="toggleMeal(meal)"
-                >
-                  {{ MEAL_LABELS[meal] }}
-                </button>
-              </div>
-            </div>
-
-            <div class="sheet__divider">
-              <span>选填 · 加了这些筛选才好用</span>
-            </div>
-
-            <div class="field">
-              <span class="field__label">口味</span>
-              <div class="chips">
-                <button
-                  v-for="tag in FLAVOR_TAGS"
-                  :key="tag"
-                  type="button"
-                  class="chip"
-                  :class="{ 'chip--active': form.flavorTags.includes(tag) }"
-                  @click="toggleIn(form.flavorTags, tag)"
-                >
-                  {{ tag }}
-                </button>
-              </div>
-            </div>
-
-            <div class="field">
-              <span class="field__label">食材</span>
-              <div class="chips">
-                <button
-                  v-for="tag in INGREDIENT_TAGS"
-                  :key="tag"
-                  type="button"
-                  class="chip"
-                  :class="{ 'chip--active': form.ingredientTags.includes(tag) }"
-                  @click="toggleIn(form.ingredientTags, tag)"
-                >
-                  {{ tag }}
-                </button>
-              </div>
-            </div>
-
-            <div class="field">
-              <span class="field__label">分类</span>
-              <div class="chips">
-                <button
-                  v-for="tag in CATEGORY_TAGS"
-                  :key="tag"
-                  type="button"
-                  class="chip"
-                  :class="{ 'chip--active': form.categoryTags.includes(tag) }"
-                  @click="toggleIn(form.categoryTags, tag)"
-                >
-                  {{ tag }}
-                </button>
-              </div>
-            </div>
-
-            <div class="sheet__foot">
-              <button type="button" class="btn btn--ghost" @click="closeSheet">取消</button>
-              <button type="submit" class="btn btn--primary" :disabled="saving">
-                {{ saving ? '添加中…' : '添加到候选池' }}
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-    </transition>
 
     <ConfirmDialog
       :open="Boolean(pendingRemoveDish)"
@@ -519,14 +298,6 @@ watch(
 </template>
 
 <style scoped>
-.topbar-add {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--primary-dark);
-  padding: 8px 4px;
-  min-height: 44px;
-}
-
 .pool-filter {
   margin-bottom: 10px;
 }
@@ -725,130 +496,4 @@ watch(
    贴底 + max-height:88vh 时，表单字段一多（菜名/时段/口味/食材/分类）就把
    底部「添加到候选池」按钮顶出屏幕 —— 截图里按钮被切掉一半，点都点不到。
    居中之后上下各留安全边距，内容超出由 .sheet__body 滚动，按钮永远可见。 */
-.sheet-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(58, 47, 51, 0.34);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px 16px;
-  z-index: 70;
-}
-
-.sheet {
-  width: 100%;
-  max-width: 520px;
-  max-height: 100%;
-  background: var(--card);
-  border-radius: 24px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  box-shadow: 0 8px 30px rgba(201, 62, 96, 0.18);
-}
-
-/* 居中弹层不需要「往下拖走」的把手语汇，去掉把手与顶部的圆角暗示 */
-.sheet__grab {
-  display: none;
-}
-
-.sheet__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 18px 12px;
-}
-
-.sheet__heading {
-  min-width: 0;
-}
-
-.sheet__title {
-  font-size: 18px;
-  font-weight: 800;
-}
-
-.sheet__sub {
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.5;
-  margin-top: 3px;
-}
-
-/* 必填 / 选填之间的分隔条。表单有 6 组 chip，没有分隔就是一片糊，
-   看不出「到底还差什么才能提交」。 */
-.sheet__divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 11px;
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.sheet__divider::before,
-.sheet__divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-}
-
-.sheet__close {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--fill);
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.sheet__body {
-  overflow-y: auto;
-  padding: 4px 18px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.sheet__foot {
-  display: grid;
-  grid-template-columns: 1fr 1.6fr;
-  gap: 10px;
-  padding-top: 4px;
-  /* 按钮组钉在滚动区底部：表单字段再长也只滚上面那部分，
-     「添加到候选池」永远停在弹层底部，不会被滚出屏幕。 */
-  position: sticky;
-  bottom: 0;
-  background: var(--card);
-  padding-bottom: 4px;
-  margin-top: auto;
-}
-
-.required {
-  color: var(--primary-dark);
-  font-style: normal;
-}
-
-.sheet-enter-active,
-.sheet-leave-active {
-  transition: opacity 0.2s ease;
-}
-
-.sheet-enter-active .sheet,
-.sheet-leave-active .sheet {
-  transition: transform 0.24s ease;
-}
-
-.sheet-enter-from,
-.sheet-leave-to {
-  opacity: 0;
-}
-
-.sheet-enter-from .sheet,
-.sheet-leave-to .sheet {
-  transform: translateY(100%);
-}
 </style>

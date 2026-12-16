@@ -254,6 +254,26 @@ else fail(`详细做法里有 catalog 中不存在的菜名：${orphanDetail.sli
 if (!/SEED_TUPLES/.test(seed)) ok('seed.ts 不再维护独立的菜品清单')
 else fail('seed.ts 里又出现了 SEED_TUPLES，数据又分叉成两份')
 
+// —— 7. 每道菜都要有自己的图标 ——
+// 图标是菜名算出来的（keyword → emoji），不是存库的字段，所以新增菜品不会自动带图标：
+// 关键词没命中就会落到 🍽️ 兜底，一屏菜谱里十几张一样的灰盘子。
+// 这里逐道跑一遍真实函数，任何一道掉到兜底就报出来是哪个词漏了。
+{
+  const { FALLBACK_ICON, dishIcon } = await import('../src/utils/dish-icon.ts')
+  const fallback = rows.filter((r) => {
+    const tags = r.ingredients.split('/').map((s) => s.trim()).filter(Boolean)
+    return dishIcon(r.name, tags) === FALLBACK_ICON
+  })
+  if (!fallback.length) {
+    const icons = new Set(
+      rows.map((r) => dishIcon(r.name, r.ingredients.split('/').map((s) => s.trim()))),
+    )
+    ok(`每道菜都有专属图标（${rows.length} 道 / ${icons.size} 种）`)
+  } else {
+    fail(`这些菜落到兜底图标 ${FALLBACK_ICON}：${fallback.slice(0, 10).map((r) => r.name).join('、')}`)
+  }
+}
+
 const seedVersion = seed.match(/export const SEED_VERSION = (\d+)/)?.[1] ?? '?'
 const dbVersion = read('src/db/index.ts').match(/const DB_VERSION = (\d+)/)?.[1] ?? '?'
 
