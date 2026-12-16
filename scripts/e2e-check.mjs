@@ -426,11 +426,11 @@ check('候选池说明改成只停用不删除', poolHasTip)
 await page.goto(BASE + '/#/my', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
 const myText = await page.locator('body').innerText()
-// 候选池只有一个入口。早先「添加菜品」大卡片和「候选池管理」行同时指向 /pool，
-// 用户看到的是「两个候选池」，还得猜区别；加菜删掉后那张卡片也一起没了。
+// 我的页不再有候选池入口。
+// 它和设置页里那行指向同一个 /pool，用户看到两个入口还得猜是不是两个东西。
+// 候选池是「配置」，设置页是配置的家，所以只留设置里那个（见 8b）。
 const poolLinks = await page.locator('a[href*="/pool"]').count()
-check('我的页只有一个候选池入口', poolLinks === 1, `pool 链接数=${poolLinks}`)
-check('候选池入口叫候选池管理', myText.includes('候选池管理'))
+check('我的页不再有候选池入口', poolLinks === 0, `pool 链接数=${poolLinks}`)
 // 安装入口从「页面顶部横幅」挪进了设置页（顶部横幅会把整页顶出屏幕，见 §3.1）。
 // 所以这里断言的是「我的页能进设置」，安装本体在下一段单独验。
 check('我的页有设置入口', myText.includes('设置'), myText.slice(0, 200))
@@ -441,13 +441,55 @@ const versionText = await page.locator('.version').innerText().catch(() => '')
 check('我的页显示版本号', /^v\d+\.\d+\.\d+$/.test(versionText.trim()), `实际：${versionText || '(无)'}`)
 await shot('08-my')
 
-// 8b. 设置页：安装入口搬到这里了
+// 8b. 设置页：安装入口 + 候选池的唯一入口
 await page.goto(BASE + '/#/settings', { waitUntil: 'networkidle' })
 await page.waitForTimeout(600)
 const settingsText = await page.locator('body').innerText()
-check('设置页有安装入口', settingsText.includes('安装到桌面'), settingsText.slice(0, 160))
+check('设置页有安装入口', settingsText.includes('装成 App'), settingsText.slice(0, 160))
 check('设置页有版本号', /v\d+\.\d+\.\d+/.test(settingsText))
+// 候选池现在只有一个入口，就在这页。
+const settingsPoolLinks = await page.locator('a[href*="/pool"]').count()
+check('设置页有候选池入口（唯一入口）', settingsPoolLinks === 1, `pool 链接数=${settingsPoolLinks}`)
+check('设置页入口叫候选池管理', settingsText.includes('候选池管理'))
+// 导出数据没用了：删掉它，免得留一个点了没反馈的按钮。
+check('设置页不再有导出数据', !settingsText.includes('导出'))
+
+// 安装指引：一整块手风琴，收起时只留一行标题，点开才铺开三端步骤
+const guideHead = page.locator('.guides__head')
+check('设置页有「装成 App」折叠区', (await guideHead.count()) === 1)
+const guideHeadText = await guideHead.innerText()
+check(
+  '折叠区标题写清用途与覆盖端',
+  guideHeadText.includes('装成 App') && guideHeadText.includes('各端的安装步骤'),
+  guideHeadText.replace(/\n/g, ' | '),
+)
+const openBefore = await page.locator('.guides__body').count()
+check('安装指引默认收起（不占屏）', openBefore === 0, `展开了 ${openBefore} 块`)
+const pressedBefore = await guideHead.getAttribute('aria-expanded')
+await guideHead.click()
+await page.waitForTimeout(400)
+const openAfter = await page.locator('.guides__body').count()
+const pressedAfter = await guideHead.getAttribute('aria-expanded')
+check(
+  '点标题能展开安装指引',
+  openAfter === 1 && pressedBefore !== pressedAfter,
+  `展开=${openAfter} aria ${pressedBefore} → ${pressedAfter}`,
+)
+
+const guideSections = await page.locator('.guides__body .guide').count()
+check('安装指引分 iPhone/安卓/电脑 三端', guideSections === 3, `段落 ${guideSections} 个`)
+const guideText = await page.locator('.guides__body').innerText()
+check(
+  '安装指引含三端关键提示',
+  ['Safari', '添加到主屏幕', '自带浏览器', '安装应用'].every((k) => guideText.includes(k)),
+  guideText.slice(0, 220).replace(/\n/g, ' | '),
+)
+check('安装指引标出当前设备', guideText.includes('当前设备'))
 await shot('08b-settings')
+
+await guideHead.click()
+await page.waitForTimeout(300)
+check('再点一下能收起安装指引', (await page.locator('.guides__body').count()) === 0)
 
 // 8c. 转盘页必须一屏放得下（图一的回归）
 // 顶部安装横幅曾经把整页顶出可视区，只剩一条滚动缝，所以这条要守住：
@@ -548,6 +590,68 @@ check(
   settleSectors.every(Boolean) && distinct >= 2,
   `落点 ${settleSectors.join(' → ')}（${distinct} 种）`,
 )
+
+// 8d. 转盘页的筛选抽屉：分组顺序 + 选项齐全
+// 用户报过两件事：分类排在口味后面（勾完四个口味才发现下面还有分类），
+// 以及「这里面的筛选项应该是全的吧」。所以这两件都断言住。
+// 注意必须放在「连续再转」之后：这一段会重载页面，把转盘结果状态清掉。
+await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+await page.waitForSelector('.filter-bar', { timeout: 15000 })
+await page.locator('.filter-bar').click()
+await page.waitForSelector('.drawer', { timeout: 5000 })
+await page.waitForTimeout(400)
+
+const drawerGroups = await page.locator('.drawer .group__title').allInnerTexts()
+check(
+  '筛选抽屉分组顺序是 时段 → 菜品分类 → 口味 → 食材',
+  drawerGroups.map((s) => s.trim()).join('→') === '时段→菜品分类→口味→食材',
+  drawerGroups.join('→'),
+)
+
+// 选项必须齐全：面板上每个 chip 都要能在常量里对上，且不能缺项。
+// 数值来自 src/types（口味 12 / 分类 14 / 食材 6），check:data 另有一条
+// 「每一项都真能筛出菜」的断言，两边合起来才算「全且能用」。
+const drawerChips = await page.evaluate(() => {
+  const out = {}
+  for (const g of document.querySelectorAll('.drawer .group')) {
+    const title = g.querySelector('.group__title')?.textContent?.trim() ?? ''
+    out[title] = [...g.querySelectorAll('.chip')].map((c) => c.textContent.trim())
+  }
+  return out
+})
+check(
+  '筛选抽屉口味齐全（12 项）',
+  (drawerChips['口味'] ?? []).length === 12,
+  `${(drawerChips['口味'] ?? []).length} 项：${(drawerChips['口味'] ?? []).join(',')}`,
+)
+check(
+  '筛选抽屉分类齐全（14 项）',
+  (drawerChips['菜品分类'] ?? []).length === 14,
+  `${(drawerChips['菜品分类'] ?? []).length} 项：${(drawerChips['菜品分类'] ?? []).join(',')}`,
+)
+check(
+  '筛选抽屉食材齐全（6 项）',
+  (drawerChips['食材'] ?? []).length === 6,
+  `${(drawerChips['食材'] ?? []).length} 项：${(drawerChips['食材'] ?? []).join(',')}`,
+)
+
+// 勾一个食材大类必须真能筛出菜。早先这里比的是具体食材，永远为假 ——
+// 点下去候选数变 0，不报错、不崩，只是没反应，最难发现的那一类。
+const totalBefore = await page.locator('.filter-bar__count').innerText()
+const eggDairyChip = page
+  .locator('.drawer .group')
+  .filter({ has: page.locator('.group__title', { hasText: '食材' }) })
+  .locator('.chip', { hasText: '蛋奶' })
+  .first()
+await eggDairyChip.click()
+await page.waitForTimeout(200)
+await page.locator('.drawer .btn--primary').click()
+await page.waitForTimeout(600)
+const totalAfter = await page.locator('.filter-bar__count').innerText()
+const nBefore = Number((totalBefore.match(/\d+/) ?? [0])[0])
+const nAfter = Number((totalAfter.match(/\d+/) ?? [0])[0])
+check('勾食材大类能筛出菜（不是 0 道）', nAfter > 0 && nAfter < nBefore, `${totalBefore} → ${totalAfter}`)
+await shot('08d-filter-drawer')
 
 // 顶栏必须是圆角浮动卡片，不能是通栏方板。
 // 早先 margin:0 -16px + 无圆角，详情/编辑/新建/候选池/设置五个页面顶上都是方角横条。

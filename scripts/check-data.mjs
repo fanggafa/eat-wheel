@@ -264,14 +264,18 @@ else fail('seed.ts 里又出现了 SEED_TUPLES，数据又分叉成两份')
 // CI 矩阵跑 20.x 与 22.x，直接 import 会在 20.x 上挂掉，而本地 Node 24 看不出问题。
 // 用 typescript 的 transpileModule 转一遍最稳 —— 不手写正则剥类型（那样遇到泛型、
 // 字符串里的 `//` 就会错），转完走 data: URL 加载。
-{
-  const { ModuleKind, ScriptTarget, transpileModule } = await import('typescript')
-  const src = read('src/utils/dish-icon.ts')
-  const js = transpileModule(src, {
+let loadTs = null
+const tsLib = await import('typescript')
+const { ModuleKind, ScriptTarget, transpileModule } = tsLib
+loadTs = async (file) => {
+  const js = transpileModule(read(file), {
     compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2020 },
   }).outputText
-  const mod = await import(`data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`)
-  const { FALLBACK_ICON, dishIcon } = mod
+  return import(`data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`)
+}
+
+{
+  const { FALLBACK_ICON, dishIcon } = await loadTs('src/utils/dish-icon.ts')
 
   const iconOf = (r) => dishIcon(r.name, r.ingredients.split('/').map((s) => s.trim()))
   const fallback = rows.filter((r) => iconOf(r) === FALLBACK_ICON)
@@ -279,6 +283,50 @@ else fail('seed.ts 里又出现了 SEED_TUPLES，数据又分叉成两份')
     ok(`每道菜都有专属图标（${rows.length} 道 / ${new Set(rows.map(iconOf)).size} 种）`)
   } else {
     fail(`这些菜落到兜底图标 ${FALLBACK_ICON}：${fallback.slice(0, 10).map((r) => r.name).join('、')}`)
+  }
+}
+
+// —— 8. 筛选面板里每一项都必须真能筛出菜 ——
+// 这一条是补一个真实踩过的坑：食材那一维，面板给的是大类（蔬菜 / 蛋奶），
+// 而 dish.ingredientTags 存的是具体食材（番茄 / 鸡蛋），直接 includes 比永远为假。
+// 表现是「勾了食材，候选数变 0」—— 不报错、不崩，只是没反应，最难发现的那一类。
+// 所以在这里按「面板选项 → 能筛出几道」实测一遍，任何一维掉到 0 就红。
+{
+  const types = await loadTs('src/types/index.ts')
+  const { ingredientGroupOf } = await loadTs('src/db/knowledge.ts')
+
+  const options = {
+    口味: types.FLAVOR_TAGS,
+    分类: types.CATEGORY_TAGS,
+    食材: types.INGREDIENT_TAGS,
+  }
+  const empty = []
+  const counts = {}
+
+  for (const [label, tags] of Object.entries(options)) {
+    counts[label] = []
+    for (const tag of tags) {
+      const n = rows.filter((r) => {
+        if (label === '口味') return r.flavors.split('/').includes(tag)
+        if (label === '分类') return r.categories.split('/').includes(tag)
+        // 食材：先把具体食材归到大类，再看有没有命中
+        return r.ingredients
+          .split('/')
+          .map((i) => ingredientGroupOf(i.trim()))
+          .includes(tag)
+      }).length
+      counts[label].push(n)
+      if (n === 0) empty.push(`${label}「${tag}」`)
+    }
+  }
+
+  if (!empty.length) {
+    const brief = Object.entries(counts)
+      .map(([k, v]) => `${k} ${Math.min(...v)}~${Math.max(...v)} 道`)
+      .join(' · ')
+    ok(`筛选面板每一项都能筛出菜（${brief}）`)
+  } else {
+    fail(`这些筛选项筛不出任何菜：${empty.join('、')}`)
   }
 }
 
