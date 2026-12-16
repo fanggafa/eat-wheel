@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { Dish, DishFilterParams, MealLog, MealTime } from '@/types'
 import * as db from '@/db'
+import { ingredientGroupOf } from '@/db/knowledge'
 import { dateKey, uid } from '@/utils/common'
 
 export const useDishStore = defineStore('dishes', () => {
@@ -18,7 +19,16 @@ export const useDishStore = defineStore('dishes', () => {
     loaded.value = true
   }
 
-  /** 唯一筛选实现：同维或、跨维与 */
+  /**
+   * 唯一筛选实现：同维或、跨维与。
+   *
+   * 食材这一维要特别小心：`dish.ingredientTags` 存的是**具体食材**（番茄、鸡蛋、牛腩），
+   * 而筛选面板给的是**大类**（蔬菜、蛋奶、肉禽）—— 直接 `includes` 比永远为假，
+   * 勾了食材就是 0 道菜，看起来像「筛选坏了」。所以先把菜品的食材逐个归到大类再比。
+   *
+   * 不走 `groupOfDishIngredients`：那个只返回「第一个能归类的大类」，
+   * 一盘「番茄炒蛋」只算蔬菜、勾蛋奶就漏了。这里要的是「任一食材属于该大类」。
+   */
   function filter(params: Partial<DishFilterParams>): Dish[] {
     const mealTime = params.mealTime ?? ''
     const flavors = params.flavors ?? []
@@ -27,7 +37,10 @@ export const useDishStore = defineStore('dishes', () => {
     return enabledDishes.value.filter((dish) => {
       if (mealTime && !dish.mealTimes.includes(mealTime as MealTime)) return false
       if (flavors.length && !flavors.some((f) => dish.flavorTags.includes(f))) return false
-      if (ingredients.length && !ingredients.some((i) => dish.ingredientTags.includes(i))) return false
+      if (ingredients.length) {
+        const groups = dish.ingredientTags.map((i) => ingredientGroupOf(i))
+        if (!ingredients.some((g) => groups.includes(g))) return false
+      }
       if (categories.length && !categories.some((c) => dish.categoryTags.includes(c))) return false
       return true
     })

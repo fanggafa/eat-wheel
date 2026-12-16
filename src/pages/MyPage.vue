@@ -45,23 +45,16 @@ onMounted(async () => {
     </section>
 
     <!--
-      早先这里单独放了一张「添加菜品」大卡片，指向 /pool?add=1，
-      下面又有一行「候选池管理」指向 /pool —— 两个入口通向同一个页面，
-      用户看到的是「两个候选池」，还得猜区别在哪。
-      添加菜品本来就是候选池里的操作，所以只留候选池这一行，
-      加菜按钮由候选池页自己的「＋ 添加」承担。
+      候选池入口只保留「设置」里那一个。
+      这里曾经也有一行「候选池管理」，和设置页里那行指向同一个 /pool ——
+      用户看到两个入口，还得猜是不是两个东西。既然功能完全一样，就只留一处。
+      设置页是「所有开关和配置」的家，候选池是配置，归它。
     -->
     <section class="menu card">
-      <router-link to="/pool" class="menu__row">
-        <span class="menu__icon">🗂️</span>
-        <span class="menu__label">候选池管理</span>
-        <span class="menu__hint">{{ dishStore.dishes.length }} 道</span>
-        <span class="menu__arrow">›</span>
-      </router-link>
       <router-link to="/settings" class="menu__row">
         <span class="menu__icon">⚙️</span>
         <span class="menu__label">设置</span>
-        <span class="menu__hint">安装 · 数据</span>
+        <span class="menu__hint">安装 · 候选池 · 数据</span>
         <span class="menu__arrow">›</span>
       </router-link>
     </section>

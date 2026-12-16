@@ -82,6 +82,29 @@ function apply(): void {
             </div>
           </div>
 
+          <!--
+            分组顺序：时段 → 菜品分类 → 口味 → 食材。
+
+            分类排在口味前面，因为它决定的范围更大：「今晚想吃面还是一次做一桌」
+            比「咸香还是清淡」先落地。早先口味在前，勾完四个口味才发现下面还有分类，
+            等于把粗筛放在细筛之后。
+          -->
+          <div class="group">
+            <h3 class="group__title">菜品分类</h3>
+            <div class="chips">
+              <button
+                v-for="tag in CATEGORY_TAGS"
+                :key="tag"
+                type="button"
+                class="chip"
+                :class="{ 'chip--active': draft.categories.includes(tag) }"
+                @click="toggle('categories', tag)"
+              >
+                {{ tag }}
+              </button>
+            </div>
+          </div>
+
           <div class="group">
             <h3 class="group__title">口味</h3>
             <div class="chips">
@@ -108,22 +131,6 @@ function apply(): void {
                 class="chip"
                 :class="{ 'chip--active': draft.ingredients.includes(tag) }"
                 @click="toggle('ingredients', tag)"
-              >
-                {{ tag }}
-              </button>
-            </div>
-          </div>
-
-          <div class="group">
-            <h3 class="group__title">菜品分类</h3>
-            <div class="chips">
-              <button
-                v-for="tag in CATEGORY_TAGS"
-                :key="tag"
-                type="button"
-                class="chip"
-                :class="{ 'chip--active': draft.categories.includes(tag) }"
-                @click="toggle('categories', tag)"
               >
                 {{ tag }}
               </button>
