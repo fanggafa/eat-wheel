@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { reactive, watch } from 'vue'
-import { CATEGORY_TAGS, FLAVOR_TAGS, INGREDIENT_TAGS, type WheelFilters } from '@/types'
+import { CATEGORY_TAGS, FLAVOR_TAGS, type WheelFilters } from '@/types'
 
 const props = defineProps<{ visible: boolean; filters: WheelFilters }>()
 const emit = defineEmits<{
@@ -19,7 +19,6 @@ const MEAL_OPTIONS: Array<{ value: WheelFilters['mealTime']; label: string }> = 
 const draft = reactive<WheelFilters>({
   mealTime: '',
   flavors: [],
-  ingredients: [],
   categories: [],
 })
 
@@ -29,13 +28,12 @@ watch(
     if (v) {
       draft.mealTime = props.filters.mealTime
       draft.flavors = [...props.filters.flavors]
-      draft.ingredients = [...props.filters.ingredients]
       draft.categories = [...props.filters.categories]
     }
   },
 )
 
-function toggle(key: 'flavors' | 'ingredients' | 'categories', value: string): void {
+function toggle(key: 'flavors' | 'categories', value: string): void {
   const list = draft[key]
   const idx = list.indexOf(value)
   if (idx >= 0) list.splice(idx, 1)
@@ -43,14 +41,13 @@ function toggle(key: 'flavors' | 'ingredients' | 'categories', value: string): v
 }
 
 function reset(): void {
-  emit('reset', { mealTime: '', flavors: [], ingredients: [], categories: [] })
+  emit('reset', { mealTime: '', flavors: [], categories: [] })
 }
 
 function apply(): void {
   emit('apply', {
     mealTime: draft.mealTime,
     flavors: [...draft.flavors],
-    ingredients: [...draft.ingredients],
     categories: [...draft.categories],
   })
 }
@@ -121,21 +118,12 @@ function apply(): void {
             </div>
           </div>
 
-          <div class="group">
-            <h3 class="group__title">食材</h3>
-            <div class="chips">
-              <button
-                v-for="tag in INGREDIENT_TAGS"
-                :key="tag"
-                type="button"
-                class="chip"
-                :class="{ 'chip--active': draft.ingredients.includes(tag) }"
-                @click="toggle('ingredients', tag)"
-              >
-                {{ tag }}
-              </button>
-            </div>
-          </div>
+          <!--
+            「食材」这一组在 1.9.1 删掉了（数据模型的 ingredients 维度一起删）。
+            它名义上是第三级筛选，实际六个大类每个都命中一百多道菜，
+            勾完候选数几乎不动；真要按食材挑，食材页能一路点到「猪肝」这种具体项。
+            三个分组各自回答一个不同的问题，比四个分组里有一个没用更清楚。
+          -->
         </div>
 
         <footer class="drawer__foot">

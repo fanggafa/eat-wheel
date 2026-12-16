@@ -2,9 +2,10 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDishStore, useUiStore } from '@/stores'
-import { CATEGORY_TAGS, FLAVOR_TAGS } from '@/types'
+import { CATEGORY_TAGS, FLAVOR_TAGS, MEAL_LABELS } from '@/types'
 import { candyClass, candyTone } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
+import FavoriteStar from '@/components/FavoriteStar.vue'
 
 const router = useRouter()
 const dishStore = useDishStore()
@@ -36,8 +37,8 @@ const categoryExpanded = ref(false)
  * 取 4 个口味（230px）才轮到「更多」跟在同一行末尾。
  * 分类同理取 3 个。改这两个数之前先量一遍宽度。
  */
-const FLAVOR_COMMON = 4
-const CATEGORY_COMMON = 3
+const FLAVOR_COMMON = 5
+const CATEGORY_COMMON = 4
 
 const flavorCommon: readonly string[] = FLAVOR_TAGS.slice(0, FLAVOR_COMMON)
 const flavorRest: readonly string[] = FLAVOR_TAGS.slice(FLAVOR_COMMON)
@@ -158,7 +159,7 @@ onMounted(() => {
               :key="f"
               type="button"
               class="chip"
-              :class="[candyClass(f), { 'chip--active': flavor === f }]"
+              :class="{ 'chip--active': flavor === f }"
               :aria-pressed="flavor === f"
               @click="flavor = flavor === f ? '' : f"
             >
@@ -169,11 +170,27 @@ onMounted(() => {
               type="button"
               class="chip chip--more"
               :class="{ 'chip--open': flavorExpanded || flavorRest.includes(flavor) }"
+              :aria-label="flavorExpanded ? '收起口味筛选' : `展开其余 ${flavorRest.length} 个口味`"
               :aria-expanded="flavorExpanded"
               @click="flavorExpanded = !flavorExpanded"
             >
-              {{ flavorExpanded ? '收起' : `更多 ${flavorRest.length}` }}
-              <span class="chip__arrow" :class="{ 'chip__arrow--up': flavorExpanded }">▾</span>
+              <svg
+                class="chip__arrow"
+                :class="{ 'chip__arrow--up': flavorExpanded }"
+                viewBox="0 0 12 12"
+                width="10"
+                height="10"
+                aria-hidden="true"
+              >
+                <path
+                  d="M2.5 4.5 6 8l3.5-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
             </button>
           </div>
           <div v-if="flavorExpanded" class="filters__chips filters__chips--rest">
@@ -182,7 +199,7 @@ onMounted(() => {
               :key="f"
               type="button"
               class="chip"
-              :class="[candyClass(f), { 'chip--active': flavor === f }]"
+              :class="{ 'chip--active': flavor === f }"
               :aria-pressed="flavor === f"
               @click="flavor = flavor === f ? '' : f"
             >
@@ -193,7 +210,7 @@ onMounted(() => {
       </div>
 
       <div class="filters__row">
-        <span class="filters__label">分类</span>
+        <span class="filters__label">菜品分类</span>
         <div class="filters__body">
           <div class="filters__chips">
             <button
@@ -220,11 +237,27 @@ onMounted(() => {
               type="button"
               class="chip chip--more"
               :class="{ 'chip--open': categoryExpanded || categoryRest.includes(category) }"
+              :aria-label="categoryExpanded ? '收起分类筛选' : `展开其余 ${categoryRest.length} 个分类`"
               :aria-expanded="categoryExpanded"
               @click="categoryExpanded = !categoryExpanded"
             >
-              {{ categoryExpanded ? '收起' : `更多 ${categoryRest.length}` }}
-              <span class="chip__arrow" :class="{ 'chip__arrow--up': categoryExpanded }">▾</span>
+              <svg
+                class="chip__arrow"
+                :class="{ 'chip__arrow--up': categoryExpanded }"
+                viewBox="0 0 12 12"
+                width="10"
+                height="10"
+                aria-hidden="true"
+              >
+                <path
+                  d="M2.5 4.5 6 8l3.5-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
             </button>
           </div>
           <div v-if="categoryExpanded" class="filters__chips filters__chips--rest">
@@ -283,19 +316,22 @@ onMounted(() => {
             <h2 class="recipe__name">{{ recipe.name }}</h2>
             <div class="recipe__tags">
               <span v-for="t in recipe.flavorTags" :key="t" class="tag" :class="candyClass(t)">{{ t }}</span>
+              <!-- 餐段名走 MEAL_LABELS：这里以前自己写了一套三元表达式，
+                   改了公共表也带不动它，卡片和记录页的餐段名就对不上。 -->
               <span v-for="m in recipe.mealTimes" :key="m" class="tag tag--primary">
-                {{ m === 'breakfast' ? '早餐' : m === 'lunch' ? '午餐' : m === 'dinner' ? '晚餐' : '加餐' }}
+                {{ MEAL_LABELS[m] }}
               </span>
             </div>
           </div>
           <button
             type="button"
-            class="recipe__fav"
-            :class="{ 'recipe__fav--on': recipe.isFavorite }"
+            class="recipe__fav favbtn"
+            :class="{ 'favbtn--on': recipe.isFavorite }"
             :aria-label="recipe.isFavorite ? '取消收藏' : '收藏'"
+            :aria-pressed="recipe.isFavorite"
             @click.stop="toggleFavorite(recipe.id)"
           >
-            <span aria-hidden="true">★</span>
+            <FavoriteStar :on="recipe.isFavorite" />
           </button>
         </div>
         <p v-if="recipe.ingredientTags.length" class="recipe__ings">
@@ -429,22 +465,29 @@ onMounted(() => {
   color: #fff;
 }
 
+/*
+ * 一组筛选 = 标题一行 + 选项一行。
+ *
+ * 早先是「左边固定 50px 标签列 + 右边 chips 换行」：标签列白白吃掉 50px，
+ * 剩下的 300px 塞不下「5 个常用 chip + 更多 8」，于是「更多」永远掉到第二行，
+ * 两组筛选各拖一条尾巴，看着像没对齐的补丁。
+ * 标签移到上方独占一行后，chips 拿到整行 348px，两组都能一行排完，
+ * 总高度还比原来（标签列 + 两行 chips）更矮。
+ */
 .filters__row {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .filters__label {
   font-size: 12px;
+  font-weight: 700;
   color: var(--muted);
-  flex-shrink: 0;
-  width: 24px;
-  line-height: 28px;
+  line-height: 1.2;
 }
 
 .filters__body {
-  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -480,10 +523,13 @@ onMounted(() => {
   font-size: 12px;
 }
 
-/* 不限：中性色，避免和右边的彩色口味标签抢注意力 */
+/*
+ * 「不限」用中性字色，避免和右边一排具体选项抢注意力。
+ * 字色不能是 --muted：它在加深后的 --chip-fill 上只有 3.9:1，够不着 4.5。
+ * 用 --ink-soft 就回到 6.3:1，权重仍然比选中态低（选中是实心粉 + 白色描边）。
+ */
 .chip--reset {
-  background: var(--fill);
-  color: var(--muted);
+  color: var(--ink-soft);
 }
 
 .chip--reset.chip--active {
@@ -491,25 +537,54 @@ onMounted(() => {
   color: var(--primary-dark);
 }
 
+/*
+ * 「更多 N / 收起」不是筛选项，是一个开关 —— 所以不能长得像筛选项。
+ *
+ * 早先是虚线描边 + 粉字：虚线在实色 chip 堆里像「这里还缺一块」，
+ * 和旁边圆润的糖果 chip 完全不是一套语言。现在改成浅粉实底、
+ * 无描边、字重 700，跟 chip 同高但一眼能看出层级不同。
+ */
+/*
+ * 「更多」只是一个箭头按钮。
+ *
+ * 早先写作「更多 8 ⌄」：占 69~76px，正好把一行里最后那点空间吃光，
+ * 逼得后面的选项换行；而「更多」本身不是筛选项，带上文案还容易被当成
+ * 一个叫「更多 8」的选项。缩成一个 28×28 的圆角方块之后，
+ * 一行能多放一个真选项，它的角色也一眼就看懂了。
+ */
 .chip--more {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  border-style: dashed;
-  border-color: rgba(201, 62, 96, 0.35);
-  background: transparent;
-  color: var(--primary);
-  font-weight: 600;
+  justify-content: center;
+  width: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+
+.chip--more:active {
+  transform: scale(0.96);
 }
 
 .chip--open {
-  border-style: solid;
-  background: var(--primary-soft);
+  background: var(--primary);
+  color: #fff;
 }
 
+/*
+ * 「更多 / 收起」的箭头。
+ *
+ * 早先用的是字符 `▾`（U+25BE）：它跟着正文字体渲染，在不同机型上
+ * 粗细、基线、留白全不一样，而且比旁边的字低半格 —— 看起来像掉了个标点。
+ * 换成 svg 折线后，粗细和圆头由自己定，rotate 起来也不会糊。
+ */
 .chip__arrow {
-  font-size: 10px;
-  line-height: 1;
+  flex-shrink: 0;
+  width: 11px;
+  height: 11px;
+  display: block;
+  margin-top: 1px;
   transition: transform 0.16s ease;
 }
 
@@ -579,37 +654,12 @@ onMounted(() => {
 /*
  * 收藏按钮。
  *
- * 早先是 19px 的 ☆ 空心细线，颜色只有 32% 透明度，一眼看过去像水印，
- * 用户反馈「线条太细了」。空心星这个字符本身就是细线，加粗也没用 ——
- * 所以两态都用实心 ★，靠颜色和底托区分：未收藏浅粉描边，收藏后实心渐变。
+ * 视觉本体是全局的 `.favbtn`（见 style.css）：空心星 = 没收藏，满色渐变星 =
+ * 已收藏。这里只负责卡片里的位置 —— 卡片右上有 2px 内缩，按钮要往外顶一点
+ * 才和标题的左边缘对称，不然整张卡片看起来是往左歪的。
  */
 .recipe__fav {
-  flex-shrink: 0;
-  width: 36px;
-  height: 36px;
   margin: -4px -4px 0 0;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(201, 62, 96, 0.22);
-  background: rgba(255, 240, 244, 0.9);
-  font-size: 17px;
-  line-height: 1;
-  color: rgba(201, 62, 96, 0.38);
-  cursor: pointer;
-  border-radius: 50%;
-  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease,
-    transform 0.12s ease;
-}
-
-.recipe__fav--on {
-  border-color: transparent;
-  background: linear-gradient(135deg, #ff8fab, #e8547c);
-  color: #fff;
-  text-shadow: 0 1px 2px rgba(160, 30, 60, 0.28);
-}
-
-.recipe__fav:active {
-  transform: scale(0.88);
 }
 
 .recipe__main {

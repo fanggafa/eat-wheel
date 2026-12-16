@@ -18,8 +18,23 @@ const greeting = computed(() => {
 })
 
 onMounted(async () => {
-  await Promise.all([dishStore.load(), logStore.loadAll()])
+  // loadToday 单独要一份：统计格下面的「今天 N 笔」读的是 todayLogs，
+  // 而 loadAll 只填 allLogs —— 少调一个，那句话就永远是「今天还没记」。
+  await Promise.all([dishStore.load(), logStore.loadAll(), logStore.loadToday()])
 })
+
+/* 今天记了几笔：统计格下面那句「今天 2 笔」用的是这个。 */
+const todayLogCount = computed(() => logStore.todayLogs.length)
+
+/* 最近收藏的那道菜；一个都没收时说一句怎么办，而不是留一片空白。 */
+const latestFavorite = computed(() => {
+  const list = dishStore.favorites
+  if (!list.length) return '点卡片上的星收藏'
+  return list.length === 1 ? list[0].name : `最近：${list[0].name}`
+})
+
+/* 候选池里被停用的数量：它解释了「518 道」和「能转的 518 道」为什么会不一样。 */
+const disabledCount = computed(() => dishStore.dishes.length - dishStore.enabledDishes.length)
 </script>
 
 <template>
@@ -29,19 +44,29 @@ onMounted(async () => {
       <p class="hero__desc">吃这件事，交给运气，也交给你自己。数据只存在这台设备上。</p>
     </header>
 
+    <!--
+      三格数字往上数的是「我用这个 App 干了多少事」：记了几笔、收了几个菜谱、
+      池子里还有多少道能转。早先它们只是三个静态数字，看完没有任何下一步 ——
+      用户的原话是「作用是啥，要么多显示点，要么去掉，能跳转也行」。
+      所以每格都变成通往对应页面的入口，并在数字下面补一句当前状态：
+      记录格说「今天记了几笔」，收藏格说「最近收了哪道」，候选格说「停用了多少」。
+    -->
     <section class="stats">
-      <div class="stat card">
+      <router-link to="/logs" class="stat card">
         <span class="stat__num">{{ logStore.allLogs.length }}</span>
         <span class="stat__label">饮食记录</span>
-      </div>
-      <div class="stat card">
+        <span class="stat__hint">{{ todayLogCount ? `今天 ${todayLogCount} 笔` : '今天还没记' }}</span>
+      </router-link>
+      <router-link to="/recipes" class="stat card">
         <span class="stat__num">{{ dishStore.favorites.length }}</span>
         <span class="stat__label">收藏菜谱</span>
-      </div>
-      <div class="stat card">
+        <span class="stat__hint">{{ latestFavorite }}</span>
+      </router-link>
+      <router-link to="/pool" class="stat card">
         <span class="stat__num">{{ dishStore.enabledDishes.length }}</span>
         <span class="stat__label">候选菜品</span>
-      </div>
+        <span class="stat__hint">{{ disabledCount ? `停用 ${disabledCount} 道` : '全部启用中' }}</span>
+      </router-link>
     </section>
 
     <!--
@@ -103,8 +128,15 @@ onMounted(async () => {
 }
 
 .stat {
-  padding: 14px 8px;
+  display: block;
+  padding: 14px 8px 12px;
   text-align: center;
+  color: inherit;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.stat:active {
+  transform: scale(0.97);
 }
 
 /* 三张统计卡各取一种糖果色，一眼分得开，又不会像三张彩色海报 */
@@ -132,6 +164,23 @@ onMounted(async () => {
   font-size: 12px;
   color: var(--muted);
   margin-top: 2px;
+}
+
+/*
+ * 每格第三行：当前状态。
+ * 11px 的行高很矮，所以只放结论（「今天 2 笔」「最近：番茄炒蛋」），
+ * 长句会挤成两行把三张卡撑得不齐 —— overflow 时省略号收尾。
+ */
+.stat__hint {
+  display: block;
+  font-size: 10px;
+  color: var(--primary);
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(201, 62, 96, 0.16);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .menu__arrow {

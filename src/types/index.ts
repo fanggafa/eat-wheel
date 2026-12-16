@@ -51,10 +51,18 @@ export interface MealLog {
   dateKey: string
 }
 
+/*
+ * 转盘筛选条件。
+ *
+ * 1.9.1 去掉了「食材」这一维：食材页本来就能按三级分类（大类 → 小分类 →
+ * 具体食材）挑到某一样，再在筛选面板里按大类勾一次是重复入口；
+ * 而且 6 个大类每个都覆盖一百多道菜，勾完几乎筛不掉什么。
+ * 现在只剩「什么时候吃（时段）」「想吃什么味道（口味）」「想吃哪类菜（分类）」，
+ * 三个维度各自回答一个不同的问题，互不重复。
+ */
 export interface WheelFilters {
   mealTime: '' | 'breakfast' | 'lunch' | 'dinner'
   flavors: string[]
-  ingredients: string[]
   categories: string[]
 }
 
@@ -95,28 +103,39 @@ export const FLAVOR_TAGS = [
  * （豆浆算主食、果汁类在 catalog 里归水果），留着就是一个永远空的桶。
  */
 export const INGREDIENT_TAGS = ['水果', '水产', '肉禽', '蔬菜', '蛋奶', '主食'] as const
+/*
+ * 菜品分类。
+ *
+ * 12.0 去掉了三个和「时段」抢活的标签：
+ *
+ * - 早餐：和筛选抽屉里的「时段 → 早餐」是同一个词，勾完时段再勾分类
+ *   等于把同一件事说两遍；真正想表达的是「适合早上吃的」，那本来就是时段。
+ * - 儿童餐 / 孕妇餐：描述的是**吃的人**，不是这道菜是什么。
+ *   一道番茄炖牛腩对谁都能吃，硬挂一个「孕妇餐」反而让分类失去区分度
+ *   （全库只有 5 道孕妇餐、8 道儿童餐，落在候选池里就是两个几乎空的组）。
+ *
+ * 剩下 11 个都是「这道菜是什么」：做法（家常菜 / 快手菜 / 汤羹 / 凉菜）、
+ * 用途（下饭菜 / 放纵餐 / 甜品 / 夜宵）、目标（减脂餐 / 疗养餐）、主食。
+ */
 export const CATEGORY_TAGS = [
   '家常菜',
   '快手菜',
   '减脂餐',
   '疗养餐',
   '汤羹',
-  '早餐',
   '主食',
   '下饭菜',
   '凉菜',
   '放纵餐',
   '甜品',
   '夜宵',
-  '儿童餐',
-  '孕妇餐',
 ] as const
 
 export const MEAL_LABELS: Record<MealTime, string> = {
   breakfast: '早餐',
   lunch: '午餐',
   dinner: '晚餐',
-  snack: '加餐',
+  snack: '夜宵',
 }
 
 export const MEAL_ORDER: MealTime[] = ['breakfast', 'lunch', 'dinner', 'snack']

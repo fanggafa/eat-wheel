@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { Dish, DishFilterParams, MealLog, MealTime } from '@/types'
 import * as db from '@/db'
-import { ingredientGroupOf } from '@/db/knowledge'
 import { dateKey, uid } from '@/utils/common'
 
 export const useDishStore = defineStore('dishes', () => {
@@ -22,25 +21,21 @@ export const useDishStore = defineStore('dishes', () => {
   /**
    * 唯一筛选实现：同维或、跨维与。
    *
-   * 食材这一维要特别小心：`dish.ingredientTags` 存的是**具体食材**（番茄、鸡蛋、牛腩），
-   * 而筛选面板给的是**大类**（蔬菜、蛋奶、肉禽）—— 直接 `includes` 比永远为假，
-   * 勾了食材就是 0 道菜，看起来像「筛选坏了」。所以先把菜品的食材逐个归到大类再比。
+   * 三个维度各回答一个问题，互不重叠：
+   * 时段 = 什么时候吃，口味 = 想要什么味道，菜品分类 = 想吃哪一类菜。
    *
-   * 不走 `groupOfDishIngredients`：那个只返回「第一个能归类的大类」，
-   * 一盘「番茄炒蛋」只算蔬菜、勾蛋奶就漏了。这里要的是「任一食材属于该大类」。
+   * 「食材」这一维在 1.9.1 删掉了。它曾经有个真 bug（`ingredientTags` 存具体食材、
+   * 面板给大类，`includes` 比永远为假，勾了就是 0 道），修完之后问题变成另一个：
+   * 六个大类每个都命中一百多道菜，勾了几乎筛不掉什么，而食材页本来就能按
+   * 三级分类精确挑到某一样。留着只是一排占地方的按钮，所以数据模型一起删干净。
    */
   function filter(params: Partial<DishFilterParams>): Dish[] {
     const mealTime = params.mealTime ?? ''
     const flavors = params.flavors ?? []
-    const ingredients = params.ingredients ?? []
     const categories = params.categories ?? []
     return enabledDishes.value.filter((dish) => {
       if (mealTime && !dish.mealTimes.includes(mealTime as MealTime)) return false
       if (flavors.length && !flavors.some((f) => dish.flavorTags.includes(f))) return false
-      if (ingredients.length) {
-        const groups = dish.ingredientTags.map((i) => ingredientGroupOf(i))
-        if (!ingredients.some((g) => groups.includes(g))) return false
-      }
       if (categories.length && !categories.some((c) => dish.categoryTags.includes(c))) return false
       return true
     })

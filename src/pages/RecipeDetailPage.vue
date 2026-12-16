@@ -7,6 +7,7 @@ import { candyClass } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import TopBar from '@/components/TopBar.vue'
+import FavoriteStar from '@/components/FavoriteStar.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -106,20 +107,29 @@ onMounted(() => {
 
     <template v-if="recipe">
       <section class="card hero">
+        <!--
+          收藏星挪到卡片右上角（原来在中间、图标和菜名下面单独占一行）。
+          它夹在「图标 / 菜名 / 标签」中间会把视觉重心拉成一条竖线，
+          而收藏是个次要动作，占一整行只为了放一颗 34px 的星，很浪费高度。
+          挪到角上之后卡片矮了一整行，读取顺序也回到「这是个什么菜」优先。
+        -->
+        <button
+          type="button"
+          class="hero__fav favbtn"
+          :class="{ 'favbtn--on': isFavorite }"
+          :aria-label="isFavorite ? `取消收藏${recipe?.name ?? ''}` : `收藏${recipe?.name ?? ''}`"
+          :aria-pressed="isFavorite"
+          @click="toggleFavorite"
+        >
+          <FavoriteStar :on="isFavorite" :size="17" />
+        </button>
+
         <span class="hero__emoji">{{ dishIcon(recipe.name, recipe.ingredientTags) }}</span>
         <h2 class="hero__name">{{ recipe.name }}</h2>
         <div v-if="recipe.flavorTags.length || mealLabels.length" class="hero__tags">
           <span v-for="t in recipe.flavorTags" :key="t" class="tag" :class="candyClass(t)">{{ t }}</span>
           <span v-for="m in mealLabels" :key="m" class="tag tag--primary">{{ m }}</span>
         </div>
-        <button
-          type="button"
-          class="hero__fav"
-          :class="{ 'hero__fav--on': isFavorite }"
-          @click="toggleFavorite"
-        >
-          {{ isFavorite ? '★ 已收藏' : '☆ 收藏' }}
-        </button>
       </section>
 
       <section class="card block">
@@ -179,30 +189,31 @@ onMounted(() => {
 }
 
 .hero {
+  position: relative;
   text-align: center;
   padding: 22px 16px;
 }
 
+/*
+ * 收藏按钮：本体是全局 `.favbtn`，和菜谱卡、转盘结果卡同一个原件，
+ * 现在钉在卡片右上角。
+ *
+ * 早先这里自己写了一套：`border: 1px solid var(--line)`、`background: var(--surface)`、
+ * `color: var(--ink-2)` —— 这三个变量**根本没定义过**（是早期设计稿的残渣），
+ * 于是边框、底色、字色集体失效，只剩一个「☆ 收藏」的裸文字浮在卡片中间。
+ * 改成全局原件之后又留了一次「带文字的胶囊」，和另外两处还是不一样；
+ * 现在三处都是同一颗圆星，靠 aria-label 承担文字说明。
+ */
 .hero__fav {
-  margin-top: 14px;
-  padding: 9px 20px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink-2);
-}
-
-.hero__fav--on {
-  border-color: var(--primary);
-  color: var(--primary-dark);
-  background: var(--primary-soft);
+  position: absolute;
+  top: 12px;
+  right: 12px;
 }
 
 .hero__emoji {
   font-size: 46px;
-  line-height: 1.1;}
+  line-height: 1.1;
+}
 
 .hero__name {
   font-size: 20px;

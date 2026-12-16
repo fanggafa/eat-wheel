@@ -119,6 +119,40 @@ onMounted(async () => {
         <input v-model="form.name" class="input" type="text" placeholder="比如：番茄炒蛋" required />
       </label>
 
+      <div class="field">
+        <span class="field__label">口味标签</span>
+        <div class="chips">
+          <button
+            v-for="tag in FLAVOR_TAGS"
+            :key="tag"
+            type="button"
+            class="chip"
+            :class="[candyClass(tag), { 'chip--active': form.flavorTags.includes(tag) }]"
+            :aria-pressed="form.flavorTags.includes(tag)"
+            @click="toggleFlavor(tag)"
+          >
+            {{ tag }}
+          </button>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="field__label">适合餐段 <em class="required">*</em></span>
+        <div class="chips">
+          <button
+            v-for="meal in DISH_MEAL_TIMES"
+            :key="meal"
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': form.mealTimes.includes(meal) }"
+            :aria-pressed="form.mealTimes.includes(meal)"
+            @click="toggleMeal(meal)"
+          >
+            {{ MEAL_LABELS[meal] }}
+          </button>
+        </div>
+      </div>
+
       <label class="field">
         <span class="field__label">食材列表</span>
         <input
@@ -162,40 +196,6 @@ onMounted(async () => {
         ></textarea>
         <span class="field__hint">可以不填</span>
       </label>
-
-      <div class="field">
-        <span class="field__label">口味标签</span>
-        <div class="chips">
-          <button
-            v-for="tag in FLAVOR_TAGS"
-            :key="tag"
-            type="button"
-            class="chip"
-            :class="[candyClass(tag), { 'chip--active': form.flavorTags.includes(tag) }]"
-            :aria-pressed="form.flavorTags.includes(tag)"
-            @click="toggleFlavor(tag)"
-          >
-            {{ tag }}
-          </button>
-        </div>
-      </div>
-
-      <div class="field">
-        <span class="field__label">适合餐段 <em class="required">*</em></span>
-        <div class="chips">
-          <button
-            v-for="meal in DISH_MEAL_TIMES"
-            :key="meal"
-            type="button"
-            class="chip"
-            :class="{ 'chip--active': form.mealTimes.includes(meal) }"
-            :aria-pressed="form.mealTimes.includes(meal)"
-            @click="toggleMeal(meal)"
-          >
-            {{ MEAL_LABELS[meal] }}
-          </button>
-        </div>
-      </div>
 
       <button type="submit" class="btn btn--primary btn--block save" :disabled="saving">
         {{ saving ? '保存中…' : '保存菜谱' }}

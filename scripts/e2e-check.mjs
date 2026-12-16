@@ -356,9 +356,17 @@ if (chipCount > 0) {
     `「${recName}」found=${favState.found} isFavorite=${favState.isFavorite}`,
   )
 
-  // 收藏的那个 ★ 要立刻变成实心，说明 UI 读的是同一份状态
-  const favGlyph = (await page.locator('.recipe .fav').first().innerText()).trim()
-  check('收藏后按钮变实心', favGlyph === '★', `glyph=${favGlyph}`)
+  // 收藏的那个星要立刻变实心，说明 UI 读的是同一份状态。
+  // 1.9.0 起星标是自绘 SVG（animate 前后同一条路径，只切 fill / stroke），
+  // 不再是字符 ★/☆ —— 所以断言看的是 path 的 fill 和 .fstar--on。
+  const favStar = page.locator('.recipe .fav').first()
+  const favOnClass = await favStar.locator('.fstar').getAttribute('class')
+  const favOnFill = await favStar.locator('.fstar path').getAttribute('fill')
+  check(
+    '收藏后按钮变实心',
+    (favOnClass ?? '').includes('fstar--on') && favOnFill === 'currentColor',
+    `class=${favOnClass} fill=${favOnFill}`,
+  )
 
   // 菜谱页「只看收藏」必须能看到它。
   // 它是硕果仅存的那个筛选了（排序、最近添加、食材都删了），所以单独做成开关按钮，
@@ -426,11 +434,15 @@ check('候选池说明改成只停用不删除', poolHasTip)
 await page.goto(BASE + '/#/my', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
 const myText = await page.locator('body').innerText()
-// 我的页不再有候选池入口。
-// 它和设置页里那行指向同一个 /pool，用户看到两个入口还得猜是不是两个东西。
+// 我的页的**菜单**里不再有候选池入口。
+// 它和设置页里那行指向同一个 /pool，用户看到两个菜单项还得猜是不是两个东西。
 // 候选池是「配置」，设置页是配置的家，所以只留设置里那个（见 8b）。
-const poolLinks = await page.locator('a[href*="/pool"]').count()
-check('我的页不再有候选池入口', poolLinks === 0, `pool 链接数=${poolLinks}`)
+//
+// 1.9.0 起顶部那三张统计卡本身可以点（数字 → 对应的页），候选卡会跳到 /pool。
+// 那不是第二个菜单入口：它是一个数字，点进来看明细是数字的常规行为，
+// 用户也不会把它和「候选池管理」那行混成两件事。所以这里只看 .menu 里的行。
+const poolLinks = await page.locator('.menu a[href*="/pool"]').count()
+check('我的页菜单里不再有候选池入口', poolLinks === 0, `菜单里的 pool 链接数=${poolLinks}`)
 // 安装入口从「页面顶部横幅」挪进了设置页（顶部横幅会把整页顶出屏幕，见 §3.1）。
 // 所以这里断言的是「我的页能进设置」，安装本体在下一段单独验。
 check('我的页有设置入口', myText.includes('设置'), myText.slice(0, 200))
@@ -602,14 +614,16 @@ await page.waitForSelector('.drawer', { timeout: 5000 })
 await page.waitForTimeout(400)
 
 const drawerGroups = await page.locator('.drawer .group__title').allInnerTexts()
+// 三组的顺序是「由宽到窄」：先定时段，再定哪类菜，最后定味道。
+// 1.9.1 之前这里还有第四组「食材」，删掉后顺序断言也跟着收成三组。
 check(
-  '筛选抽屉分组顺序是 时段 → 菜品分类 → 口味 → 食材',
-  drawerGroups.map((s) => s.trim()).join('→') === '时段→菜品分类→口味→食材',
+  '筛选抽屉分组顺序是 时段 → 菜品分类 → 口味',
+  drawerGroups.map((s) => s.trim()).join('→') === '时段→菜品分类→口味',
   drawerGroups.join('→'),
 )
 
 // 选项必须齐全：面板上每个 chip 都要能在常量里对上，且不能缺项。
-// 数值来自 src/types（口味 12 / 分类 14 / 食材 6），check:data 另有一条
+// 数值来自 src/types（口味 12 / 分类 11），check:data 另有一条
 // 「每一项都真能筛出菜」的断言，两边合起来才算「全且能用」。
 const drawerChips = await page.evaluate(() => {
   const out = {}
@@ -625,32 +639,40 @@ check(
   `${(drawerChips['口味'] ?? []).length} 项：${(drawerChips['口味'] ?? []).join(',')}`,
 )
 check(
-  '筛选抽屉分类齐全（14 项）',
-  (drawerChips['菜品分类'] ?? []).length === 14,
+  '筛选抽屉分类齐全（11 项）',
+  (drawerChips['菜品分类'] ?? []).length === 11,
   `${(drawerChips['菜品分类'] ?? []).length} 项：${(drawerChips['菜品分类'] ?? []).join(',')}`,
 )
 check(
-  '筛选抽屉食材齐全（6 项）',
-  (drawerChips['食材'] ?? []).length === 6,
-  `${(drawerChips['食材'] ?? []).length} 项：${(drawerChips['食材'] ?? []).join(',')}`,
+  '分类里没有和时段打架的标签',
+  !(drawerChips['菜品分类'] ?? []).some((t) => ['早餐', '儿童餐', '孕妇餐'].includes(t)),
+  (drawerChips['菜品分类'] ?? []).join(','),
+)
+// 1.9.1 起筛选抽屉里没有「食材」这一组了：数据模型的 ingredients 维度一起删掉。
+// 六个大类每个都命中一百多道菜，勾了几乎筛不掉什么；真要按食材挑，食材页能点到具体项。
+check(
+  '筛选抽屉不再有食材分组',
+  (drawerChips['食材'] ?? []).length === 0,
+  `分组：${Object.keys(drawerChips).join(',')}`,
 )
 
-// 勾一个食材大类必须真能筛出菜。早先这里比的是具体食材，永远为假 ——
+// 剩下的每一个维度都必须真能筛出菜 —— 勾一项之后候选数要变小且不为 0。
+// 早先「食材」这一维就栽在这里：面板给大类、数据存具体食材，includes 永远为假，
 // 点下去候选数变 0，不报错、不崩，只是没反应，最难发现的那一类。
 const totalBefore = await page.locator('.filter-bar__count').innerText()
-const eggDairyChip = page
+const tasteChip = page
   .locator('.drawer .group')
-  .filter({ has: page.locator('.group__title', { hasText: '食材' }) })
-  .locator('.chip', { hasText: '蛋奶' })
+  .filter({ has: page.locator('.group__title', { hasText: '口味' }) })
+  .locator('.chip', { hasText: '清淡' })
   .first()
-await eggDairyChip.click()
+await tasteChip.click()
 await page.waitForTimeout(200)
 await page.locator('.drawer .btn--primary').click()
 await page.waitForTimeout(600)
 const totalAfter = await page.locator('.filter-bar__count').innerText()
 const nBefore = Number((totalBefore.match(/\d+/) ?? [0])[0])
 const nAfter = Number((totalAfter.match(/\d+/) ?? [0])[0])
-check('勾食材大类能筛出菜（不是 0 道）', nAfter > 0 && nAfter < nBefore, `${totalBefore} → ${totalAfter}`)
+check('勾口味能筛出菜（不是 0 道）', nAfter > 0 && nAfter < nBefore, `${totalBefore} → ${totalAfter}`)
 await shot('08d-filter-drawer')
 
 // 顶栏必须是圆角浮动卡片，不能是通栏方板。
@@ -690,8 +712,8 @@ check('只看收藏做成了独立开关', (await favToggle.count()) === 1)
 
 const filterRows = await page.locator('.filters__label').allInnerTexts()
 check(
-  '菜谱页筛选只剩口味/分类',
-  ['口味', '分类'].every((t) => filterRows.some((r) => r.trim() === t)) &&
+  '菜谱页筛选只剩口味/菜品分类',
+  ['口味', '菜品分类'].every((t) => filterRows.some((r) => r.trim() === t)) &&
     !filterRows.some((r) => r.trim() === '食材'),
   filterRows.join('/'),
 )
