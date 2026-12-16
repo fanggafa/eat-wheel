@@ -104,10 +104,31 @@ function groupCount(title: string): number {
  */
 const savingName = ref('')
 
-const recommendations = computed<CatalogEntry[]>(() => {
-  if (!selected.value.length) return []
-  return recommendByIngredients(selected.value)
-})
+/**
+ * 推荐结果。
+ *
+ * 用 watch + 异步取数而不是 computed：菜谱表是动态 import 的大 chunk
+ * （约 480 KB），首次选中食材时才下载。computed 只能是同步的，
+ * 所以这里把结果放进 ref，用一次性标记避免重复打分。
+ */
+const recommendations = ref<CatalogEntry[]>([])
+let recommendSeq = 0
+
+watch(
+  selected,
+  async (picked) => {
+    const seq = ++recommendSeq
+    if (!picked.length) {
+      recommendations.value = []
+      return
+    }
+    const result = await recommendByIngredients(picked)
+    // 期间用户又改了选择，这次结果已经过期，丢弃
+    if (seq !== recommendSeq) return
+    recommendations.value = result
+  },
+  { immediate: true, deep: true },
+)
 
 /**
  * 卡片上只露前两步做法。
@@ -488,12 +509,13 @@ onMounted(() => {
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 
-/* 选中的大类用实心主色。它是这一页范围最大的锚点，
-   留在浅底上会和下面左栏的选中项抢注意力。 */
+/* 选中的大类：浅糖果底 + 深莓字（1.9.8）。
+   它仍是这一页范围最大的锚点，但不再是全页最深的一块 ——
+   用户明确要「浅」，深色块留给主按钮。 */
 .cats__item--active {
   background: var(--accent-fill);
   border-color: transparent;
-  color: #fff;
+  color: var(--accent-ink);
   font-weight: 700;
 }
 
@@ -740,7 +762,7 @@ onMounted(() => {
 .recipe--featured .fav.favbtn--on {
   border-color: transparent;
   background: var(--accent-fill);
-  color: #fff;
+  color: var(--accent-ink);
 }
 
 /* 收藏按钮的位置在这儿，视觉本体是全局 `.favbtn`。 */

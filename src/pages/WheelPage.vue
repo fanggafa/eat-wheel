@@ -746,23 +746,6 @@ onBeforeUnmount(() => {
   padding: 3px 9px;
 }
 
-.result__fav {
-  align-self: stretch;
-  height: auto;
-  min-height: 40px;
-  width: 44px;
-  border-radius: 12px;
-  border-color: rgba(255, 255, 255, 0.24);
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--candy-peach);
-}
-
-.result__fav.favbtn--on {
-  border-color: transparent;
-  background: var(--accent-fill);
-  color: #fff;
-}
-
 /* 深色底上不能再用 --muted，它在 #3a2f33 上只有 2.6:1。
    #ecd9dd 是同一族的浅色，对深墨底 7.9:1。
    保留给这一段的标签类文字（若后续再加说明行）。 */

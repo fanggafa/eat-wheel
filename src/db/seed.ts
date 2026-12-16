@@ -1,5 +1,5 @@
 import type { Dish } from '@/types'
-import { CATALOG, categoryList, flavorList, ingredientList, mealsOf, type CatalogEntry } from './catalog'
+import { categoryList, flavorList, ingredientList, mealsOf, type CatalogEntry } from './catalog'
 
 /**
  * 预设菜品 = catalog 里的全部条目。
@@ -45,7 +45,7 @@ import { CATALOG, categoryList, flavorList, ingredientList, mealsOf, type Catalo
  * 老库不重灌的话，分类字段里还会留着「疗养餐」「夜宵」这两个已经不存在的值，
  * 菜谱卡上会显示一个删不掉的分类；面也还挂在主食里。
  */
-export const SEED_VERSION = 13
+export const SEED_VERSION = 16
 
 /**
  * 把详细菜谱并进条目。
@@ -79,15 +79,17 @@ function mergeEntry(entry: CatalogEntry, detail: { prep: string[]; steps: string
 /**
  * 生成全部预设菜品。
  *
- * `details` 由调用方传入 —— 它来自一个动态 import 的独立 chunk。
- * 不在这里直接 `import` 是为了让首屏不背上这 100 KB：首屏只要菜名和简版做法
- * 就能画出转盘和候选池，详细做法等灌种子时再异步取。
+ * `catalog` 与 `details` 都由调用方传入 —— 两者都是体积大的独立 chunk
+ * （菜谱表约 480 KB、详细做法约 645 KB）。不在本文件里直接 import，是为了让
+ * 首屏不背这两个包：首屏读 IndexedDB 里的成品就能画出转盘和候选池，
+ * 只有真正需要重灌种子时才异步取。
  */
 export function buildPresetDishes(
+  catalog: CatalogEntry[],
   details?: Record<string, { prep: string[]; steps: string[]; tips: string[] }>,
 ): Dish[] {
   const now = Date.now()
-  return CATALOG.map((entry, index): Dish => {
+  return catalog.map((entry, index): Dish => {
     const dish = mergeEntry(entry, details?.[entry.name])
     return {
       ...dish,
@@ -96,8 +98,6 @@ export function buildPresetDishes(
     }
   })
 }
-
-export const SEED_COUNT = CATALOG.length
 
 /** 有多少道菜带详细做法。报告用。 */
 export function detailCountOf(details: Record<string, unknown>): number {

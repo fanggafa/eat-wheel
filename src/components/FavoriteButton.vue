@@ -65,6 +65,6 @@ defineEmits<{ click: [] }>()
 .fav--flat.favbtn--on {
   border-color: transparent;
   background: var(--accent-fill);
-  color: #fff;
+  color: var(--accent-ink);
 }
 </style>

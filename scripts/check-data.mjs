@@ -19,7 +19,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (p) => readFileSync(resolve(root, p), 'utf8')
 
 const knowledge = read('src/db/knowledge.ts')
-const catalogSrc = read('src/db/catalog.ts')
+// 菜品数据在 catalog-rows.ts（catalog.ts 只剩类型与解析函数）
+const catalogSrc = read('src/db/catalog-rows.ts')
 const seed = read('src/db/seed.ts')
 const types = read('src/types/index.ts')
 
@@ -144,7 +145,7 @@ if (!dupIngredient.length) ok(`${ingredientTotal} 种食材无重名`)
 else fail(`食材重名：${[...new Set(dupIngredient)].join('、')}`)
 
 // —— 2. 解析菜品表 ——
-const rowBlock = block(catalogSrc, 'const ROWS: Row[] = [', 'const split =')
+const rowBlock = block(catalogSrc, 'export const ROWS: Row[] = [', 'export const CATALOG:')
 const rowRe = /^\s*\['((?:[^'\\]|\\.)*)', '([^']*)', '([^']*)', '([^']*)', '([^']*)', '((?:[^'\\]|\\.)*)'\],$/gm
 const rows = [...rowBlock.matchAll(rowRe)].map((m) => ({
   name: m[1],

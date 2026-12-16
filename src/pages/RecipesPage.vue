@@ -406,6 +406,7 @@ onMounted(() => {
             -->
             <DishActions
               :dish="recipe"
+              removable
               @toggled="onDishChanged"
               @favorited="onDishChanged"
             />
@@ -567,12 +568,12 @@ onMounted(() => {
 .favtoggle--on {
   border-color: transparent;
   background: var(--accent-fill);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(163, 44, 72, 0.28);
+  color: var(--accent-ink);
+  box-shadow: 0 4px 12px rgba(163, 44, 72, 0.16);
 }
 
 .favtoggle--on .favtoggle__star {
-  color: #fff;
+  color: var(--accent-ink);
 }
 
 .favtoggle--on .favtoggle__num {
@@ -725,7 +726,7 @@ onMounted(() => {
 
 .chip--open {
   background: var(--accent-fill);
-  color: #fff;
+  color: var(--accent-ink);
 }
 
 /*

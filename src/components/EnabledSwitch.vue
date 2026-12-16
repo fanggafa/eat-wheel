@@ -123,10 +123,10 @@ function flip(): void {
   letter-spacing: 0;
 }
 
-/* 启用态：实心深粉 + 白字 —— 和收藏星的 `.favbtn--on` 是同一个「填满」语义 */
+/* 启用态：浅糖果底 + 深莓字 —— 和收藏星 `.favbtn--on` 同一套「浅底深字」 */
 .seg--on {
   background: var(--accent-fill);
-  color: #fff;
+  color: var(--accent-ink);
   border-color: transparent;
 }
 
@@ -143,7 +143,7 @@ function flip(): void {
 
 .seg--flat.seg--on {
   background: var(--accent-fill);
-  color: #fff;
+  color: var(--accent-ink);
   border-color: transparent;
 }
 </style>

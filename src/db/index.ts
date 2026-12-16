@@ -83,8 +83,13 @@ async function seedPresets(): Promise<void> {
   const needSeed = !existing.length || stored < SEED_VERSION
   if (!needSeed) return
 
-  const { DETAILS } = await import('./details')
-  const presets = buildPresetDishes(DETAILS)
+  // 菜谱表（~480 KB）与详细做法（~645 KB）都是大 chunk，只有真要重灌种子
+  // 时才取；首屏读 IndexedDB 里的成品即可，不必背这两个包。
+  const [{ CATALOG }, { DETAILS }] = await Promise.all([
+    import('./catalog-rows'),
+    import('./details'),
+  ])
+  const presets = buildPresetDishes(CATALOG, DETAILS)
   const prev = new Map(existing.map((d) => [d.id, d]))
 
   const tx = db.transaction('dishes', 'readwrite')
