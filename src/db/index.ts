@@ -60,6 +60,30 @@ export function getDB(): Promise<IDBPDatabase<EatWheelDB>> {
           db.createObjectStore('dishes', { keyPath: 'id' })
         }
       },
+      /*
+       * 被别的标签页挡住升级 / 连接意外断开时，把缓存清掉。
+       *
+       * 不清的话 `dbPromise` 会一直握着一个已失效的连接：
+       * 之后每次读写都抛 `InvalidStateError`，而所有调用方都以为库还好好的。
+       */
+      terminated() {
+        dbPromise = null
+      },
+      blocked() {
+        dbPromise = null
+      },
+    })
+    /*
+     * 失败不要缓存。
+     *
+     * 早先这里直接返回 openDB 的 promise：一旦首次打开失败（无痕模式、
+     * 配额满、升级事务抛错），`dbPromise` 就永久变成一个 rejected promise。
+     * 之后**所有**调用都在同一个错误上立刻失败，即使用户已经关掉无痕模式、
+     * 腾出了空间 —— 只能刷新整页才能恢复。
+     * 现在失败即清空缓存，下一次调用会重新尝试打开。
+     */
+    dbPromise.catch(() => {
+      dbPromise = null
     })
   }
   return dbPromise
@@ -96,11 +120,32 @@ async function seedPresets(): Promise<void> {
   const presetIds = new Set(presets.map((p) => p.id))
   for (const dish of presets) {
     const old = prev.get(dish.id)
+    /*
+     * 用户改过内容的预设菜：保住他改的那些字段。
+     *
+     * 早先这里只保 `isEnabled` / `isFavorite`，其余字段一律来自 catalog。
+     * 结果是编辑页变成一个「假编辑」：改完马上就对，但下一次种子升级
+     * （每次加菜 / 调标签都会 +SEED_VERSION）就全部回滚成出厂值。
+     * 实测把 preset-001 的菜名改成「★我改过的名字★」再触发重灌，
+     * 名字、分类、餐段三样全部变回原样，用户没有任何提示。
+     *
+     * 现在 `isEdited` 为 true 时保留内容字段。注意 `steps` / `prep` / `tips`
+     * 仍然沿用种子的新值 —— 那是内置做法在更新，不是用户的编辑，
+     * 让老用户一直看旧版做法反而是另一个 bug。
+     */
+    const keepUserEdit = old?.isEdited === true
     await tx.store.put({
       ...dish,
       // 用户改过的状态优先，没改过就用新种子里的默认值
       isEnabled: old ? old.isEnabled : dish.isEnabled,
       isFavorite: old ? old.isFavorite : dish.isFavorite,
+      // 改过内容的，菜名 / 标签 / 餐段都以用户那份为准
+      name: keepUserEdit ? old!.name : dish.name,
+      ingredientTags: keepUserEdit ? old!.ingredientTags : dish.ingredientTags,
+      flavorTags: keepUserEdit ? old!.flavorTags : dish.flavorTags,
+      categoryTags: keepUserEdit ? old!.categoryTags : dish.categoryTags,
+      mealTimes: keepUserEdit ? old!.mealTimes : dish.mealTimes,
+      isEdited: keepUserEdit ? true : old?.isEdited === true,
       // 详细做法是内置内容，跟着种子走；这里不用 old 覆盖，
       // 否则老用户永远看不到新补的详细步骤
       steps: dish.steps || old?.steps || '',

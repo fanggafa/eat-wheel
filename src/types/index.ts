@@ -38,6 +38,23 @@ export interface Dish {
   isEnabled: boolean
   /** 收藏 = 这道菜进了「我的收藏」。全站唯一来源，不再另算。 */
   isFavorite: boolean
+  /**
+   * 用户改过这道菜的内容（菜名 / 步骤 / 食材 / 标签 / 餐段）。
+   *
+   * 为什么需要这个标记：预设菜是按 `preset-NNN` 存进 IndexedDB 的，而
+   * `seedPresets()` 每次种子版本升级都会按**同一个 id** 重写一遍整条记录。
+   * 早先它只保住了 `isEnabled` / `isFavorite`，其余字段一律取自 catalog ——
+   * 于是用户在编辑页改的菜名、分类、餐段，下一次 SEED_VERSION +1 就
+   * **静默变回原样**（实测：把 preset-001 改名后触发重灌，名字回到「番茄炒蛋」）。
+   *
+   * 现在 `seedPresets()` 见到这个标记为 true 就整条保留内容字段，
+   * 只同步开发方新增的做法修订（`steps`/`prep`/`tips` 仍以种子为准，
+   * 因为那是「内置内容的更新」，不是用户的修改）。
+   *
+   * 老记录里没有这个字段 —— 取值 undefined 等价于 false，
+   * 也就是「还没改过」，行为和以前一致，不需要迁移。
+   */
+  isEdited?: boolean
   createdAt: number
 }
 

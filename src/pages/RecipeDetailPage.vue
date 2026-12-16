@@ -88,7 +88,15 @@ async function confirmRemoveRecipe(): Promise<void> {
 }
 
 onMounted(() => {
-  void dishStore.load()
+  /*
+   * 兜住 load 的 reject：不兜的话 `loaded` 永远为 false，
+   * 而上面的空状态又要求 `dishStore.loaded` —— 两者一叠加就是纯白屏。
+   * 失败时把 loaded 置真，让「找不到 / 可能已被删除」正常显示出来，
+   * 至少是一条能读的信息。
+   */
+  void dishStore.load().catch(() => {
+    dishStore.loaded = true
+  })
 })
 </script>
 
@@ -173,7 +181,18 @@ onMounted(() => {
       <button v-if="!recipe.isPreset" type="button" class="btn btn--ghost btn--block delete" @click="askRemoveRecipe">删除这道菜</button>
     </template>
 
-    <div v-else class="card empty">
+    <!--
+      空状态必须等数据读完再判断。
+      
+      早先是裸的 `v-else`：`recipe` 是 store 上的 computed，首帧 store 还是空的，
+      于是直接打开 /#/recipes/xxx（书签、刷新、分享链接都会这样）时，
+      页面会先画一句「没有找到这道菜谱 · 可能已经被删除了」，
+      等 IndexedDB 读完才snap成真正的菜谱 —— 用户被告知自己的菜被删了。
+      
+      现在用 `dishStore.loaded` 把时序分开：没读完什么都不显示（TopBar 还在，
+      不会白屏），读完且确实没有才说找不到。
+    -->
+    <div v-else-if="dishStore.loaded" class="card empty">
       <div class="empty__icon">🍽️</div>
       <p>没有找到这道菜谱</p>
       <p class="small">可能已经被删除了</p>

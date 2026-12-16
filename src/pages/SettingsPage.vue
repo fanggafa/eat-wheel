@@ -37,10 +37,19 @@ const canInstallNow = computed(
 
 async function handleInstall(): Promise<void> {
   if (!canInstallNow.value) return
-  const result = await install()
-  if (result === 'accepted') ui.showToast('安装成功')
-  else if (result === 'dismissed') ui.showToast('已取消安装')
-  else ui.showToast('当前浏览器不支持一键安装，请按下面的步骤手动添加')
+  /*
+   * 两层兜底：`install()` 内部已经把 prompt() 的异常折成 'unavailable'，
+   * 这里再兜一层是因为「点按钮没反应」是最难受的失败方式 ——
+   * 宁可多一句提示，也不能让用户对着没变化的页面猜。
+   */
+  try {
+    const result = await install()
+    if (result === 'accepted') ui.showToast('安装成功')
+    else if (result === 'dismissed') ui.showToast('已取消安装')
+    else ui.showToast('当前浏览器不支持一键安装，请按下面的步骤手动添加')
+  } catch {
+    ui.showToast('安装没成功，请按下面的步骤手动添加')
+  }
 }
 
 /**

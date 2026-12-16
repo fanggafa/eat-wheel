@@ -8,8 +8,23 @@ const props = withDefaults(defineProps<{ title: string; fallback?: string }>(), 
 const router = useRouter()
 
 function goBack(): void {
+  /*
+   * 只有在「确实有上一页、而且上一页不是同一个地址」时才 back()。
+   *
+   * 为什么第二个条件也要判：历史里可能出现两条一模一样的当前页。
+   * 最典型的是保存后 `router.replace` 到自己 —— 原本
+   * [列表, 详情, 编辑] 被替换成 [列表, 详情, 详情]，此时 back() 从第 3 条
+   * 退到第 2 条，**地址一点没变**，页面看着完全没动（history.length 也不变），
+   * 用户以为返回按钮坏了，要连点两次才回得到列表。
+   *
+   * 现在遇到这种「上一条和当前同址」的情况，直接跳到 fallback，
+   * 一步到位，而不是让用户对着一个不动的页面再点一次。
+   */
   const state = window.history.state as { back?: string | null } | null
-  if (state?.back) {
+  const prev = state?.back ?? null
+  const current = window.location.hash.replace(/^#/, '') || '/'
+
+  if (prev && prev !== current) {
     router.back()
   } else {
     router.replace(props.fallback)

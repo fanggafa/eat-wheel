@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, watch } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, watch } from 'vue'
 import { CATEGORY_TAGS, FLAVOR_TAGS, type WheelFilters } from '@/types'
 
 const props = defineProps<{ visible: boolean; filters: WheelFilters }>()
@@ -32,6 +32,52 @@ watch(
     }
   },
 )
+
+/*
+ * Esc 关闭 + 打开时锁住背后页面的滚动。
+ *
+ * 两个都是「用户以为已经有、其实没有」的默认行为：
+ * - Esc：这页里唯一的键盘处理在 WheelPage，它只管关结果卡
+ *   （`if (key === 'Escape' && resultDish.value)`），抽屉开着时按 Esc 毫无反应，
+ *   只能去点✕或者蒙层。ConfirmDialog 早就做了这件事，抽屉没跟上。
+ * - 滚动：`.drawer-mask` 是 `position: fixed; inset: 0`，但页面本身还能滚，
+ *   手指在蒙层上滑动时底下的转盘会跟着动，看着像界面在抖。
+ *
+ * 锁滚动要记下原值再还原，不能直接写 `overflow = ''`：
+ * 别处（比如结果卡）可能已经设过一个值，粗暴清空会把它一起抹掉。
+ */
+let prevOverflow = ''
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && props.visible) {
+    event.stopPropagation()
+    emit('close')
+  }
+}
+
+watch(
+  () => props.visible,
+  (v) => {
+    if (typeof document === 'undefined') return
+    if (v) {
+      prevOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+    } else {
+      document.body.style.overflow = prevOverflow
+    }
+  },
+)
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  // 组件在打开状态下被销毁（比如切走路由）时必须把锁解开，
+  // 否则整站就再也滚不动了
+  if (typeof document !== 'undefined') document.body.style.overflow = prevOverflow
+})
 
 function toggle(key: 'flavors' | 'categories', value: string): void {
   const list = draft[key]

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { useDishStore } from '@/stores'
+import { useDishStore, useUiStore } from '@/stores'
 
 const dishStore = useDishStore()
+const ui = useUiStore()
 
 // 构建期常量，见 vite.config.ts 的 define 与 src/env.d.ts 的声明。
 const version = __APP_VERSION__
@@ -17,7 +18,18 @@ const greeting = computed(() => {
 })
 
 onMounted(async () => {
-  await dishStore.load()
+  /*
+   * 读失败要让用户知道，不能装作「你有 0 个收藏」。
+   *
+   * 这页的统计全是 computed 出来的，`load()` 一 reject 就停在空数组上，
+   * 页面照样渲染成「0 收藏 / 0 道菜」—— 收藏了几十道菜的用户被告知一无所有，
+   * 而且没有任何提示说明这是读取失败。所以失败时给一句 toast。
+   */
+  try {
+    await dishStore.load()
+  } catch {
+    ui.showToast('数据读取失败，请下拉刷新重试')
+  }
 })
 
 /* 最近收藏的那道菜；一个都没收时说一句怎么办，而不是留一片空白。 */

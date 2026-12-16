@@ -32,6 +32,19 @@ const form = reactive({
 })
 const loaded = ref(false)
 const saving = ref(false)
+/**
+ * 「这道菜不存在」——必须是独立状态，不能拿 `form.name` 兼职。
+ *
+ * 早先模板写的是 `v-if="loaded && !form.name"`，而 `form.name` 是菜名输入框的
+ * `v-model`。用户全选删掉菜名准备重打，`form.name` 变成空串，`v-if` 立刻成立，
+ * 整个 `<form>` 被卸载，页面换成「没有找到这道菜谱」—— 菜明明在，用户只是
+ * 想把名字改掉。实测：点输入框 → 全选 → Delete，form 当场消失，
+ * 刚填的步骤和勾好的标签一起没了，而且再也回不去（表单已经不在 DOM 里）。
+ *
+ * 顺带还让 `save()` 里「请填写菜名」那句校验变成了死代码 —— 表单都没了，
+ * 提交按钮根本按不到。
+ */
+const notFound = ref(false)
 
 function toggleFlavor(tag: string): void {
   const idx = form.flavorTags.indexOf(tag)
@@ -68,6 +81,20 @@ async function save(): Promise<void> {
     ui.showToast('请选择适合餐段')
     return
   }
+  /*
+   * 重名检查。
+   *
+   * `dishStore.byName()` 是全站「菜名 → 菜品」的唯一解析口（食材页用它把
+   * 推荐结果对回可收藏的那条记录），实现是 `find`，**只返回第一个匹配**。
+   * 一旦允许两道菜同名，食材页上点其中任意一张卡片的收藏星，
+   * 命中的都是排在前面的那道 —— 用户收藏了一个，star 亮在另一个上。
+   * 所以改名时不允许撞到别人的名字。
+   */
+  const clash = dishStore.byName(name)
+  if (clash && clash.id !== editingId.value) {
+    ui.showToast('已有同名菜品，换个名字吧')
+    return
+  }
   const existing = dishStore.byId(editingId.value)
   if (!existing) {
     ui.showToast('菜品不存在，可能已被删除')
@@ -90,9 +117,36 @@ async function save(): Promise<void> {
       flavorTags: form.flavorTags.slice(),
       categoryTags: form.categoryTags.slice(),
       mealTimes: DISH_MEAL_TIMES.filter((m) => form.mealTimes.includes(m)),
+      /*
+       * 打上「用户改过」的标记。
+       *
+       * 没有它，这次保存的一切（菜名、标签、餐段、食材）都会在下一次
+       * SEED_VERSION 升级时被种子数据静默覆盖 —— 加菜、调分类都会 +1。
+       * 标记由 `seedPresets()` 读取：见到它就保留用户这份内容。
+       */
+      isEdited: true,
     })
     ui.showToast('已保存')
-    router.replace(`/recipes/${existing.id}`)
+    /*
+     * 保存后回详情页，用 back 而不是 replace。
+     *
+     * `router.replace('/recipes/:id')` 会把**编辑页那条历史**替换成详情页，
+     * 于是历史栈里出现了两条一模一样的详情页：
+     *   [recipes, detail, edit] --replace--> [recipes, detail, detail]
+     * 后果是「返回」第一次退到的是另一条 detail，页面看起来完全没动
+     * （实测：点返回后 hash 仍是 #/recipes/preset-001，history.length 也没变），
+     * 用户以为按钮坏了，得再点一次才回到列表。
+     *
+     * 用 back() 就是老老实实退掉编辑页这一条，落回用户进来时那个详情页 ——
+     * 这也是用户心里的模型：我点「编辑」进来，改完就退回原处。
+     * 万一没有上一条（直接粘 /edit 链接打开），再兜底 replace 到详情页。
+     */
+    const st = window.history.state as { back?: string | null } | null
+    if (st?.back) {
+      router.back()
+    } else {
+      router.replace(`/recipes/${existing.id}`)
+    }
   } catch {
     ui.showToast('保存失败，请重试')
   } finally {
@@ -101,19 +155,37 @@ async function save(): Promise<void> {
 }
 
 onMounted(async () => {
-  await dishStore.load()
-  const existing = dishStore.byId(editingId.value)
-  if (existing) {
-    form.name = existing.name
-    form.steps = existing.steps
-    form.prep = existing.prep ?? ''
-    form.tips = existing.tips ?? ''
-    form.ingredientsText = existing.ingredientTags.join('、')
-    form.flavorTags = existing.flavorTags.slice()
-    form.categoryTags = existing.categoryTags.slice()
-    form.mealTimes = existing.mealTimes.filter((m): m is MealTime => DISH_MEAL_TIMES.includes(m))
+  /*
+   * 必须 try/catch/finally。
+   *
+   * `dishStore.load()` 读 IndexedDB，会 reject（无痕模式、连接被 terminated、
+   * 升级被别的标签页 blocked）。早先没有兜底，一旦 reject，下一行的
+   * `loaded.value = true` 就永远执行不到 —— 而模板的「未找到」和「表单」
+   * 两个分支都要求 `loaded`，于是页面只剩一个 TopBar，下面白茫茫一片，
+   * 既没有提示也没有返回入口，而且没有任何东西会重试。
+   */
+  try {
+    await dishStore.load()
+    const existing = dishStore.byId(editingId.value)
+    if (existing) {
+      form.name = existing.name
+      form.steps = existing.steps
+      form.prep = existing.prep ?? ''
+      form.tips = existing.tips ?? ''
+      form.ingredientsText = existing.ingredientTags.join('、')
+      form.flavorTags = existing.flavorTags.slice()
+      form.categoryTags = existing.categoryTags.slice()
+      form.mealTimes = existing.mealTimes.filter((m): m is MealTime => DISH_MEAL_TIMES.includes(m))
+    } else {
+      notFound.value = true
+    }
+  } catch {
+    ui.showToast('菜谱读取失败，请重试')
+    notFound.value = true
+  } finally {
+    // 无论成功失败都要放行模板，否则就是一片空白
+    loaded.value = true
   }
-  loaded.value = true
 })
 </script>
 
@@ -121,7 +193,7 @@ onMounted(async () => {
   <div class="page page--with-topbar page--no-nav">
     <TopBar title="编辑菜谱" fallback="/recipes" />
 
-    <div v-if="loaded && !form.name" class="card empty">
+    <div v-if="loaded && notFound" class="card empty">
       <div class="empty__icon">🍽️</div>
       <p>没有找到这道菜谱</p>
       <router-link to="/recipes" class="btn btn--soft btn--sm" style="margin-top: 14px">
