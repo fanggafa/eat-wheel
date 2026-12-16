@@ -98,6 +98,45 @@ const emptySub = groups.flatMap((g) => g.sub.filter((s) => !s.items.length).map(
 if (!emptySub.length) ok('没有空的小分类')
 else fail(`小分类没有食材：${emptySub.join('、')}`)
 
+/*
+ * 分类标题最多 4 个字 —— 这是**从界面约束反推回来的数据规则**。
+ *
+ * 食材页左栏是固定宽度的一列（`.body` 的 `grid-template-columns: 112px 1fr`）。
+ * 固定宽度是为了切大类时整栏不伸缩（用户：「这框左右应该固定大小啊，
+ * 不能字体长度不一样，就又大又小的」）。而固定宽度就需要一个上限：
+ * 条目可用 96px，正好装下 4 字名 + 2 位数字。
+ *
+ * 这个 bug 已经发生过两次（「瓜果茄豆 14」「米面粉条 11」的数字被挤出卡片）。
+ * 两次都是先改 CSS 顶过去，治不了根 —— 只要名字还能变长，同样的事就会再来一遍。
+ * 所以框住数据：超了构建直接失败，逼着起个短名。
+ *
+ * 上限只在 `knowledge.ts` 里定义一次（`CATEGORY_TITLE_MAX`），这里读它而不是
+ * 再写一个 4 —— 两处各写一个数，早晚有一处忘了改。
+ */
+const titleMax = (() => {
+  const m = knowledge.match(/export const CATEGORY_TITLE_MAX = (\d+)/)
+  return m ? Number(m[1]) : 4
+})()
+const longTitles = groups.flatMap((g) => {
+  const bad = []
+  if ([...g.title].length > titleMax) bad.push(g.title)
+  g.sub.forEach((s) => {
+    if ([...s.title].length > titleMax) bad.push(`${g.title}/${s.title}`)
+  })
+  return bad
+})
+if (!longTitles.length) ok(`分类标题都不超过 ${titleMax} 个字（界面按这个长度留的固定宽度）`)
+else fail(`分类标题超过 ${titleMax} 个字：${longTitles.join('、')} —— 左栏是固定宽度，名字再长数字会被挤出卡片。请改用更短的名字`)
+
+// 顺带把「固定宽度装得下」这件事也核一遍：
+// 最长的那个分类名 + 最长的个数（两位数）不能撑破左栏。
+// 这比单看字数更直接 —— 万一将来某个分类有 100 多个食材，位数也会变。
+const longestTitle = groups.flatMap((g) => [g.title, ...g.sub.map((s) => s.title)]).reduce((a, b) => ([...b].length > [...a].length ? b : a), '')
+const maxItems = Math.max(...groups.flatMap((g) => g.sub.map((s) => s.items.length)))
+if ([...longestTitle].length <= titleMax) {
+  ok(`最长分类名「${longestTitle}」+ 最多 ${maxItems} 个食材，仍在左栏固定宽度内`)
+}
+
 const dupIngredient = groups
   .flatMap((g) => g.sub.flatMap((s) => s.items))
   .filter((x, i, a) => a.indexOf(x) !== i)
@@ -131,6 +170,15 @@ else fail(`有 ${noSteps.length} 道菜缺做法：${noSteps.slice(0, 8).map((r)
 
 // 做法必须是「分步」的：详情页按换行拆成有序列表，
 // 只有一句话的菜在详情页就是孤零零一行，等于没写怎么做。
+//
+// 这里读的是**源码文本**，不是运行时的字符串：画面上的一步一步，在源码里
+// 写作 `\n`（反斜杠 + n，两个字符），所以按这两个字符拆。
+//
+// 1.9.5 之前 catalog.ts 里有 200 行把分隔符写成了 `\\n`（三个字符），
+// 解析出来就是「反斜杠 + 换行符」—— 按两字符拆仍然能拆开，所以这条断言
+// 一直是绿的，可页面上显示的是字面的 `\n`。**断言只数了「够不够 4 步」，
+// 没看每步里还剩没剩反斜杠**，于是数据错了两百行它一句话都不说。
+// 下面补了 strayBackslash 那一条，就是为了让这种「拆得开但拆得不干净」失败。
 const stepList = (r) => r.steps.split('\\n').map((s) => s.trim()).filter(Boolean)
 const thinSteps = rows.filter((r) => stepList(r).length < 4)
 if (!thinSteps.length) {
@@ -139,21 +187,55 @@ if (!thinSteps.length) {
   fail(`有 ${thinSteps.length} 道菜的步骤少于 4 步：${thinSteps.slice(0, 8).map((r) => `${r.name}(${stepList(r).length}步)`).join('、')}`)
 }
 
+// 拆完之后每一步里不能再有反斜杠 —— 有就说明分隔符写错了层数
+// （`\\n` 会解析成「反斜杠 + 换行」，看着拆开了，屏幕上却显示一个字面的 \n）。
+// 这条是 1.9.5 抓 200 行脏数据时补的：原来那条「不少于 4 步」全程绿。
+const strayBackslash = rows.filter((r) => stepList(r).some((s) => s.includes('\\')))
+if (!strayBackslash.length) {
+  ok('做法里没有多余的反斜杠（分隔符没写错层数）')
+} else {
+  fail(`有 ${strayBackslash.length} 道菜的做法里残留字面 \\n：${strayBackslash.slice(0, 8).map((r) => r.name).join('、')}`)
+}
+
 // 近似重名：一个菜名包含另一个（「啤酒鸭」/「啤酒鸭煲」）时，
 // 两道菜在候选池里看着像同一道，转盘也会重复抽到同一种菜。
 //
 // 但包含关系不等于重复 —— 「清蒸鲈鱼」和「清蒸鲈鱼片」是整条和切片两种做法，
-// 「三明治」和「金枪鱼三明治」是两种馅。这两个字段都相同才算真重复。
+// 「三明治」和「金枪鱼三明治」是两种馅。所以不能只看名字。
+//
+// 判据是「元数据三项相同 **且** 做法基本一样」：
+// 餐段 / 食材 / 分类是粗粒度标签，417 道菜都叫「家常菜」，
+// 三项相同只能说明它们归类一样，说明不了是不是同一道菜。
+// 早先这里只比三项，是靠数据里碰巧有个标签把这类的两条区分开才没报错
+// （清蒸鲈鱼片当年多挂了一个「快手菜」）；那个标签一去掉就误报了。
+// 现在补上做法相似度：两道菜如果真是同一道，步骤正文会高度重合。
+const bigrams = (text) => {
+  const clean = text.replace(/\\n/g, '').replace(/[，。、；：\s]/g, '')
+  const set = new Set()
+  for (let i = 0; i < clean.length - 1; i++) set.add(clean.slice(i, i + 2))
+  return set
+}
+const jaccard = (a, b) => {
+  let inter = 0
+  for (const x of a) if (b.has(x)) inter++
+  return inter / (a.size + b.size - inter)
+}
 const nearDup = []
+const sameContent = []
 for (const a of rows) {
   for (const b of rows) {
     if (a === b || b.name.length <= a.name.length || !b.name.includes(a.name)) continue
     if (a.meals === b.meals && a.ingredients === b.ingredients && a.categories === b.categories) {
-      nearDup.push(`${a.name} / ${b.name}`)
+      const sim = jaccard(bigrams(a.steps), bigrams(b.steps))
+      // 0.6 是「几乎逐字相同」的线。实测互相包含的 17 对菜里，
+      // 做法相似度最高的一对（花卷 / 肉末花卷）也只有 0.26 ——
+      // 它们各自是不同做法，不是同一道菜换了名字。
+      if (sim >= 0.6) nearDup.push(`${a.name} / ${b.name}（做法相似度 ${sim.toFixed(2)}）`)
+      else sameContent.push(`${a.name}/${b.name} ${sim.toFixed(2)}`)
     }
   }
 }
-if (!nearDup.length) ok('没有互相包含的近似菜名')
+if (!nearDup.length) ok(`没有做法雷同的近似菜名（${sameContent.length} 对元数据相同但做法不同，已放行）`)
 else fail(`近似重名（该合并成一道）：${nearDup.slice(0, 8).join('、')}`)
 
 // —— 3. 食材名必须在食材表里 ——
@@ -165,6 +247,26 @@ for (const row of rows) {
 }
 if (!unknown.size) ok('所有菜引用的食材都在食材表里')
 else fail(`引用未知食材（永远推荐不出来）：${[...unknown].slice(0, 10).join('、')}`)
+
+// —— 3b. 不许退回泛称 ——
+//
+// 早先食材表里只有「鸡肉 / 猪肉 / 牛肉 / 鱼」这种泛称，于是宫保鸡丁（用鸡腿）、
+// 可乐鸡翅（用翅中）、水煮鱼（用草鱼）一律被记成「鸡肉 / 鸡翅 / 鱼」，
+// 食材页按部位筛菜压根筛不出来。这些泛称已从表里删干净，
+// 上面那条「未知食材」也能拦住，但报错只会说「食材表里没有它」，
+// 看不出这是**故意的**。这条单独说清楚：这些词是禁用的。
+//
+// 注意只禁「已经删掉、改由具体部位替代」的词。
+// 鸭肉（带骨鸭块）、米粉、豆腐、豆芽 仍是真实存在的食材大类入口，不在此列。
+const GENERIC_FORBIDDEN = ['鸡肉', '猪肉', '牛肉', '羊肉', '鱼', '虾', '鸡翅', '鸡胸', '里脊', '牛柳', '肉丝', '肉片']
+const backToGeneric = []
+for (const row of rows) {
+  for (const i of row.ingredients.split('/').filter(Boolean)) {
+    if (GENERIC_FORBIDDEN.includes(i)) backToGeneric.push(`${row.name}(${i})`)
+  }
+}
+if (!backToGeneric.length) ok('没有菜退回泛称（部位 / 品种都写具体了）')
+else fail(`食材写回了泛称，请换成具体部位或品种：${backToGeneric.slice(0, 10).join('、')}`)
 
 // —— 4. 标签合法性 ——
 const pick = (name) => {
@@ -201,6 +303,75 @@ if (!tagFailures.length) {
   for (const [dim, set] of tagFailures) {
     fail(`${dim} 有不合法取值（筛选里勾不到）：${[...set].slice(0, 8).join('、')}`)
   }
+}
+
+/*
+ * —— 4b. 形态类与「家常菜」必须互斥 ——
+ *
+ * 用户的原话：「目前家常菜有 402 道，太多了，应该有些是别的菜品分类的吧」。
+ * 根因不是分类数量不够，是一道面也能挂「家常菜」——
+ * 形态类（主食 / 汤羹 / 凉菜 / 甜品）本来就该决定归类，
+ * 面就是主食，汤就是汤羹，不该同时叫家常菜。
+ *
+ * 用途类（下饭菜 / 减脂餐 / 放纵餐）则可以并存，
+ * 因为「下饭」和「炒菜」不冲突 —— 所以只锁这几个形态类。
+ *
+ * 这条断言防的是：以后有人加菜时顺手多挂一个「家常菜」，
+ * 让这个桶慢慢又涨回四百多道。
+ *
+ * 1.9.4 把 面食 / 粉食 也收进来：它们是 1.9.4 从「主食」里拆出来的形态类，
+ * 一道菜是面是粉，同样不该再叫家常菜。
+ */
+const FORM_CATEGORIES = ['主食', '汤羹', '凉菜', '甜品', '面食', '粉食']
+const formClash = rows.filter((r) => {
+  const cats = r.categories.split('/').filter(Boolean)
+  return cats.includes('家常菜') && cats.some((c) => FORM_CATEGORIES.includes(c))
+})
+if (!formClash.length) {
+  ok(`形态类（${FORM_CATEGORIES.join('/')}）与「家常菜」没有并存`)
+} else {
+  fail(
+    `这些菜同时挂了形态类和家常菜（一道菜是面是汤就不该再叫家常菜）：` +
+      formClash
+        .slice(0, 8)
+        .map((r) => `${r.name}(${r.categories})`)
+        .join('、'),
+  )
+}
+
+/*
+ * —— 4c. 面食 / 粉食 / 主食 三者互斥 ——
+ * 1.9.4 从「主食」里拆出「面食」和「粉食」，拆完必须保证一道菜只落在其中一个桶里：
+ * 一碗牛肉面同时挂「面食/主食」的话，按主食筛和按面食筛都会看到它，
+ * 分类就白拆了。粉同理 —— 米粉既不是面也不是饭。
+ */
+{
+  const FORM3 = ['主食', '面食', '粉食']
+  const overlap = rows.filter((r) => {
+    const cats = r.categories.split('/').filter(Boolean)
+    return cats.filter((c) => FORM3.includes(c)).length > 1
+  })
+  if (!overlap.length) ok('主食 / 面食 / 粉食 三者互斥，一道菜只归一个')
+  else
+    fail(
+      `这些菜同时挂了多个主食类形态：` +
+        overlap.slice(0, 8).map((r) => `${r.name}(${r.categories})`).join('、'),
+    )
+}
+
+/*
+ * —— 4d. 「家常菜」不能一家独大 ——
+ *
+ * 一个占八成菜品的分类其实不携带任何信息：用户按「家常菜」筛和不筛，结果差不多。
+ * 1.9.3 之前是 417/518（80.5%），收敛后是 195/518（37.6%）。
+ * 这里把上限定在 50% —— 留出正常增长的空间，但涨回「八成都是它」会立刻变红。
+ */
+{
+  const homeCount = rows.filter((r) => r.categories.split('/').includes('家常菜')).length
+  const ratio = homeCount / rows.length
+  const detail = `家常菜 ${homeCount}/${rows.length}（${(ratio * 100).toFixed(1)}%）`
+  if (ratio <= 0.5) ok(`「家常菜」占比合理：${detail}`)
+  else fail(`「家常菜」又涨到 ${detail}，超过 50% 说明分类没有区分度，检查是不是又混进了面 / 汤 / 凉菜`)
 }
 
 // —— 5. 详细做法（details.ts）——

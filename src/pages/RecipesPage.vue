@@ -2,10 +2,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDishStore, useUiStore } from '@/stores'
-import { CATEGORY_TAGS, FLAVOR_TAGS, MEAL_LABELS } from '@/types'
-import { candyClass, candyTone } from '@/utils/common'
+import { CATEGORY_TAGS, FLAVOR_TAGS, MEAL_LABELS, type Dish } from '@/types'
+import { candyClass } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
-import FavoriteStar from '@/components/FavoriteStar.vue'
+import DishCard from '@/components/DishCard.vue'
+import DishActions from '@/components/DishActions.vue'
 
 const router = useRouter()
 const dishStore = useDishStore()
@@ -15,6 +16,20 @@ const keyword = ref('')
 const flavor = ref('')
 const category = ref('')
 const onlyFavorite = ref(false)
+
+/**
+ * 只看「已停用」。
+ *
+ * 这个开关是跟着**计数**一起从候选池迁移过来的（用户原话：
+ * 「候选池去掉后，那个启停计数的功能没挪到菜谱页，修一下」）。
+ *
+ * 为什么要连开关一起搬、而不是只显示一个数字：候选池页原先的头一行是
+ * 「全部 N / 已启用 N / 自建 N」三段筛选，计数和「看哪些」是同一件事。
+ * 只搬数字的话，用户在菜谱页看到「停用 2 道」却没有任何办法找到那两道 ——
+ * 这正是他早先对统计卡提过的意见：「作用是啥，要么多显示点，要么去掉，能跳转也行」。
+ * 停用的菜默认混在 542 道里，翻一遍要滑十几屏，所以计数必须能点。
+ */
+const onlyDisabled = ref(false)
 
 /**
  * 筛选行的展开状态。
@@ -30,7 +45,7 @@ const categoryExpanded = ref(false)
  * 「常用」取多少：按真实频次取前面几个，并且要保证「更多」挤得进同一行。
  *
  * 这些数字不是拍脑袋定的 —— 口味前 4 种（香/咸香/清淡/鲜）覆盖了
- * 518 道菜里的 700 多次命中，分类前 3 种（家常菜/快手菜/减脂餐）覆盖了 560 次。
+ * 518 道菜里的 700 多次命中，分类前 3 种（家常菜/减脂餐/疗养餐）覆盖了 546 次。
  *
  * 上限是版面算出来的：390px 宽下每行可用约 326px，
  * 「不限 + 5 个口味」正好 330px，把「更多 7 ▾」顶到第二行孤零零一个；
@@ -54,7 +69,13 @@ const categoryRest: readonly string[] = CATEGORY_TAGS.slice(CATEGORY_COMMON)
  * 不按「有没有做法」过滤：新加的菜可能还没写做法，
  * 但它确实是池里的菜，藏起来只会让用户以为「加了却没生效」。
  */
-const source = computed(() => (onlyFavorite.value ? dishStore.favorites : dishStore.dishes))
+const source = computed(() => {
+  // 收藏 × 停用 是交叉筛选：先按收藏缩范围，再按启用状态缩一次。
+  // 两者互斥使用没意义（停用的菜也可以收藏），所以是 AND 而不是二选一。
+  let list: readonly Dish[] = onlyFavorite.value ? dishStore.favorites : dishStore.dishes
+  if (onlyDisabled.value) list = list.filter((d) => !d.isEnabled)
+  return list
+})
 
 /**
  * 筛选项直接来自标签常量，不从当前数据里现算。
@@ -85,10 +106,32 @@ const hasFilter = computed(() => Boolean(keyword.value.trim() || flavor.value ||
 const hasAnyRecipe = computed(() => dishStore.dishes.length > 0)
 const favoriteCount = computed(() => dishStore.favorites.length)
 
-async function toggleFavorite(id: string): Promise<void> {
-  const now = await dishStore.toggleFavorite(id)
-  ui.showToast(now ? '已收藏' : '已取消收藏')
-}
+/**
+ * 启停计数（1.9.5 从候选池页迁过来）。
+ *
+ * 候选池页删掉时，它的「已启用 N」计数跟着一起没了 —— 用户报的
+ * 「候选池去掉后，那个启停计数的功能没挪到菜谱页，修一下」就是这个。
+ *
+ * 两个数都要给出，因为只有其中一个说不清：只写「停用 2 道」看不出基数，
+ * 只写「542 道」看不出有几道被关掉了。`disabledCount` 同时也是下面那枚
+ * 「已停用」开关的徽标数字 —— 数字和入口是同一个东西的两面。
+ */
+const totalCount = computed(() => dishStore.dishes.length)
+const enabledCount = computed(() => dishStore.enabledDishes.length)
+const disabledCount = computed(() => totalCount.value - enabledCount.value)
+
+/**
+ * 卡片上改完启用 / 收藏之后。
+ *
+ * 这里**故意是空的**：列表 `filtered` 直接算自 `dishStore.dishes`，
+ * store 换了对象，视图自己就更新了。早先那版要把新对象写回某个局部数组，
+ * 是因为它自己另存了一份快照 —— 现在没有快照，也就没有要同步的东西。
+ *
+ * 留着这个命名明确的空函数而不是 `@toggled="() => {}"`：
+ * 读代码的人会先问「改完状态不用处理吗」，这里能直接回答他。
+ */
+function onDishChanged(): void {}
+
 
 function clearFilters(): void {
   keyword.value = ''
@@ -125,87 +168,58 @@ onMounted(() => {
         再用「排序按钮组」的样式就名不副实了。
       -->
       <div class="resultbar">
-        <span class="resultbar__count">
-          共 <strong>{{ filtered.length }}</strong> 道
-          <template v-if="onlyFavorite">收藏</template>
-        </span>
-        <button
-          type="button"
-          class="favtoggle"
-          :class="{ 'favtoggle--on': onlyFavorite }"
-          :aria-pressed="onlyFavorite"
-          @click="onlyFavorite = !onlyFavorite"
-        >
-          <span class="favtoggle__star" aria-hidden="true">★</span>
-          只看收藏
-          <span class="favtoggle__num">{{ favoriteCount }}</span>
-        </button>
-      </div>
+        <div class="resultbar__left">
+          <span class="resultbar__count">
+            共 <strong>{{ filtered.length }}</strong> 道
+            <template v-if="onlyFavorite">收藏</template>
+            <template v-if="onlyDisabled">已停用</template>
+          </span>
+          <!--
+            启停计数（1.9.5 从候选池迁来）。
 
-      <div class="filters__row">
-        <span class="filters__label">口味</span>
-        <div class="filters__body">
-          <div class="filters__chips">
-            <button
-              type="button"
-              class="chip chip--reset"
-              :class="{ 'chip--active': !flavor }"
-              @click="flavor = ''"
-            >
-              不限
-            </button>
-            <button
-              v-for="f in flavorCommon"
-              :key="f"
-              type="button"
-              class="chip"
-              :class="{ 'chip--active': flavor === f }"
-              :aria-pressed="flavor === f"
-              @click="flavor = flavor === f ? '' : f"
-            >
-              {{ f }}
-            </button>
-            <button
-              v-if="flavorRest.length"
-              type="button"
-              class="chip chip--more"
-              :class="{ 'chip--open': flavorExpanded || flavorRest.includes(flavor) }"
-              :aria-label="flavorExpanded ? '收起口味筛选' : `展开其余 ${flavorRest.length} 个口味`"
-              :aria-expanded="flavorExpanded"
-              @click="flavorExpanded = !flavorExpanded"
-            >
-              <svg
-                class="chip__arrow"
-                :class="{ 'chip__arrow--up': flavorExpanded }"
-                viewBox="0 0 12 12"
-                width="10"
-                height="10"
-                aria-hidden="true"
-              >
-                <path
-                  d="M2.5 4.5 6 8l3.5-3.5"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </button>
-          </div>
-          <div v-if="flavorExpanded" class="filters__chips filters__chips--rest">
-            <button
-              v-for="f in flavorRest"
-              :key="f"
-              type="button"
-              class="chip"
-              :class="{ 'chip--active': flavor === f }"
-              :aria-pressed="flavor === f"
-              @click="flavor = flavor === f ? '' : f"
-            >
-              {{ f }}
-            </button>
-          </div>
+            候选池页删掉时这个数字一起消失了，用户的原话是
+            「候选池去掉后，那个启停计数的功能没挪到菜谱页，修一下」。
+
+            写法上两个数都给：只说「停用 2 道」看不出基数，
+            只说「542 道」看不出有几道被关掉了。全启用时说「全部启用」，
+            比「停用 0 道」更像一句人话。
+          -->
+          <span class="resultbar__state">
+            <template v-if="disabledCount">
+              能转 {{ enabledCount }} 道 · 停用 {{ disabledCount }} 道
+            </template>
+            <template v-else>{{ totalCount }} 道全部启用</template>
+          </span>
+        </div>
+
+        <div class="resultbar__toggles">
+          <button
+            type="button"
+            class="favtoggle"
+            :class="{ 'favtoggle--on': onlyFavorite }"
+            :aria-pressed="onlyFavorite"
+            @click="onlyFavorite = !onlyFavorite"
+          >
+            <span class="favtoggle__star" aria-hidden="true">★</span>
+            只看收藏
+            <span class="favtoggle__num">{{ favoriteCount }}</span>
+          </button>
+          <!--
+            「已停用」只在真有停用的菜时出现：一个写 0 的开关是个死控件，
+            点下去列表不变，反而让人以为坏了。徽标上的数字就是计数本身。
+          -->
+          <button
+            v-if="disabledCount"
+            type="button"
+            class="favtoggle favtoggle--off"
+            :class="{ 'favtoggle--off-on': onlyDisabled }"
+            :aria-pressed="onlyDisabled"
+            @click="onlyDisabled = !onlyDisabled"
+          >
+            <span class="favtoggle__dot" aria-hidden="true" />
+            已停用
+            <span class="favtoggle__num">{{ disabledCount }}</span>
+          </button>
         </div>
       </div>
 
@@ -275,6 +289,73 @@ onMounted(() => {
           </div>
         </div>
       </div>
+
+      <div class="filters__row">
+        <span class="filters__label">口味</span>
+        <div class="filters__body">
+          <div class="filters__chips">
+            <button
+              type="button"
+              class="chip chip--reset"
+              :class="{ 'chip--active': !flavor }"
+              @click="flavor = ''"
+            >
+              不限
+            </button>
+            <button
+              v-for="f in flavorCommon"
+              :key="f"
+              type="button"
+              class="chip"
+              :class="{ 'chip--active': flavor === f }"
+              :aria-pressed="flavor === f"
+              @click="flavor = flavor === f ? '' : f"
+            >
+              {{ f }}
+            </button>
+            <button
+              v-if="flavorRest.length"
+              type="button"
+              class="chip chip--more"
+              :class="{ 'chip--open': flavorExpanded || flavorRest.includes(flavor) }"
+              :aria-label="flavorExpanded ? '收起口味筛选' : `展开其余 ${flavorRest.length} 个口味`"
+              :aria-expanded="flavorExpanded"
+              @click="flavorExpanded = !flavorExpanded"
+            >
+              <svg
+                class="chip__arrow"
+                :class="{ 'chip__arrow--up': flavorExpanded }"
+                viewBox="0 0 12 12"
+                width="10"
+                height="10"
+                aria-hidden="true"
+              >
+                <path
+                  d="M2.5 4.5 6 8l3.5-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
+          <div v-if="flavorExpanded" class="filters__chips filters__chips--rest">
+            <button
+              v-for="f in flavorRest"
+              :key="f"
+              type="button"
+              class="chip"
+              :class="{ 'chip--active': flavor === f }"
+              :aria-pressed="flavor === f"
+              @click="flavor = flavor === f ? '' : f"
+            >
+              {{ f }}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div v-if="!hasAnyRecipe" class="card empty">
@@ -301,44 +382,36 @@ onMounted(() => {
       </button>
     </div>
 
-    <ul v-else class="list">
-      <li
-        v-for="recipe in filtered"
-        :key="recipe.id"
-        class="recipe card"
-        @click="router.push(`/recipes/${recipe.id}`)"
-      >
-        <div class="recipe__head">
-          <span class="recipe__emoji" :class="`recipe__emoji--${candyTone(recipe.name)}`">
-            {{ dishIcon(recipe.name, recipe.ingredientTags) }}
-          </span>
-          <div class="recipe__main">
-            <h2 class="recipe__name">{{ recipe.name }}</h2>
-            <div class="recipe__tags">
-              <span v-for="t in recipe.flavorTags" :key="t" class="tag" :class="candyClass(t)">{{ t }}</span>
-              <!-- 餐段名走 MEAL_LABELS：这里以前自己写了一套三元表达式，
-                   改了公共表也带不动它，卡片和记录页的餐段名就对不上。 -->
-              <span v-for="m in recipe.mealTimes" :key="m" class="tag tag--primary">
-                {{ MEAL_LABELS[m] }}
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="recipe__fav favbtn"
-            :class="{ 'favbtn--on': recipe.isFavorite }"
-            :aria-label="recipe.isFavorite ? '取消收藏' : '收藏'"
-            :aria-pressed="recipe.isFavorite"
-            @click.stop="toggleFavorite(recipe.id)"
-          >
-            <FavoriteStar :on="recipe.isFavorite" />
-          </button>
-        </div>
-        <p v-if="recipe.ingredientTags.length" class="recipe__ings">
-          {{ recipe.ingredientTags.join('、') }}
-        </p>
-      </li>
-    </ul>
+    <div v-else class="list">
+        <DishCard
+          v-for="recipe in filtered"
+          :key="recipe.id"
+          class="recipe"
+          :name="recipe.name"
+          :icon="dishIcon(recipe.name, recipe.ingredientTags)"
+          :flavor-tags="recipe.flavorTags"
+          :category-tags="recipe.categoryTags"
+          :meal-labels="recipe.mealTimes.map((m) => MEAL_LABELS[m])"
+          :ingredients="recipe.ingredientTags"
+          @click="router.push(`/recipes/${recipe.id}`)"
+        >
+          <template #action>
+            <!--
+              启用开关在收藏左边。原先它在「候选池管理」页上，
+              而那一页列的就是这全部 542 道菜 —— 和菜谱页是同一份数据、同一批菜名，
+              两页重复到只差这一个开关，所以候选池页删掉，开关搬到这里。
+
+              整块抽成 DishActions：同样的「启用 ｜ 停用 + 收藏星」在转盘结果卡上
+              也有一份，各写一遍就会一处改了另一处歪（用户指出过这个问题）。
+            -->
+            <DishActions
+              :dish="recipe"
+              @toggled="onDishChanged"
+              @favorited="onDishChanged"
+            />
+          </template>
+        </DishCard>
+    </div>
   </div>
 </template>
 
@@ -405,6 +478,21 @@ onMounted(() => {
   gap: 10px;
 }
 
+/*
+ * 左侧：一行计数 + 一行启停状态。
+ *
+ * 两行而不是一行，是因为加起来放不进 390px 的一行：
+ * 「共 542 道」约 62px、「能转 540 道 · 停用 2 道」约 132px、
+ * 两枚开关各约 92px 和 74px，合计 360px + 三个间距 = 390px 以上，
+ * 一定会折行，而且折出来的第二行只挂一枚开关，很难看。
+ */
+.resultbar__left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
 .resultbar__count {
   font-size: 12px;
   color: var(--muted);
@@ -414,6 +502,29 @@ onMounted(() => {
   font-size: 14px;
   color: var(--primary);
   font-weight: 800;
+}
+
+/*
+ * 启停状态行：11px、muted 色。
+ *
+ * 对比度按 --muted 在 --bg(#fff9f5) 上算约 4.6:1，过 AA。
+ * 不用 --primary：这一行的作用是提供基数，不是催用户注意，
+ * 而下面的两枚开关已经是粉色的，再抢一次就分不出主次。
+ */
+.resultbar__state {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.resultbar__toggles {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .favtoggle {
@@ -463,6 +574,47 @@ onMounted(() => {
 .favtoggle--on .favtoggle__num {
   background: rgba(255, 255, 255, 0.26);
   color: #fff;
+}
+
+/*
+ * 「已停用」开关：和「只看收藏」同一套形制，但**不抢粉色**。
+ *
+ * 停用是一个次要状态（多数人从不碰它），用灰描边区分层级；
+ * 选中时给一层浅灰底而不是粉色渐变 —— 它表达的是「这些是不参与抽选的」，
+ * 用一套「高亮 = 好消息」的粉色去说这件事是反的。
+ *
+ * 左侧小圆点是空心的，和 EnabledSwitch 里停用态的视觉一致：
+ * 全站的「停用」都长这样，不需要在每处重新学一遍。
+ */
+.favtoggle--off {
+  border-color: var(--border);
+  background: var(--card);
+  color: var(--ink-soft);
+}
+
+.favtoggle__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  flex-shrink: 0;
+  opacity: 0.5;
+  transition: opacity 0.15s ease;
+}
+
+.favtoggle--off-on {
+  border-color: rgba(92, 75, 82, 0.28);
+  background: var(--seg-fill);
+  color: var(--ink-soft);
+}
+
+.favtoggle--off-on .favtoggle__dot {
+  opacity: 1;
+}
+
+.favtoggle--off-on .favtoggle__num {
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--ink-soft);
 }
 
 /*
@@ -596,9 +748,12 @@ onMounted(() => {
   margin-top: 14px;
 }
 
+/*
+ * 卡片本体是 <DishCard>，图标底托、标签配色、深色「最佳匹配」都在组件里。
+ * 这里只剩列表项自己的两件事：间距，和按下时的一下回弹。
+ */
 .recipe {
   margin-bottom: 12px;
-  padding: 14px;
   cursor: pointer;
   transition: transform 0.12s ease, box-shadow 0.15s ease;
 }
@@ -606,49 +761,6 @@ onMounted(() => {
 .recipe:active {
   transform: scale(0.99);
   box-shadow: var(--shadow-lift);
-}
-
-.recipe__head {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-/*
- * 图标底托：每个图标下面垫一块跟菜名同色的糖果底色。
- * 原来光秃秃一个 emoji 挂在左侧，整列卡片的左边缘是一条灰白，
- * 扫起来没有节奏；加底托之后一列颜色跳着下来，能一眼定位。
- */
-.recipe__emoji {
-  flex-shrink: 0;
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  border-radius: 13px;
-  font-size: 23px;
-  line-height: 1;
-  background: var(--candy-berry);
-}
-
-.recipe__emoji--peach {
-  background: var(--candy-peach);
-}
-
-.recipe__emoji--lemon {
-  background: var(--candy-lemon);
-}
-
-.recipe__emoji--mint {
-  background: var(--candy-mint);
-}
-
-.recipe__emoji--sky {
-  background: var(--candy-sky);
-}
-
-.recipe__emoji--taro {
-  background: var(--candy-taro);
 }
 
 /*
@@ -660,29 +772,5 @@ onMounted(() => {
  */
 .recipe__fav {
   margin: -4px -4px 0 0;
-}
-
-.recipe__main {
-  flex: 1;
-  min-width: 0;
-}
-
-.recipe__name {
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.recipe__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.recipe__ings {
-  font-size: 12px;
-  color: var(--muted);
-  margin-top: 8px;
-  line-height: 1.6;
 }
 </style>

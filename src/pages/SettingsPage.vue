@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import TopBar from '@/components/TopBar.vue'
 import { useInstall } from '@/composables/useInstall'
-import { useDishStore, useLogStore, useUiStore } from '@/stores'
+import { useDishStore, useUiStore } from '@/stores'
 
 const dishStore = useDishStore()
-const logStore = useLogStore()
 const ui = useUiStore()
 const { canInstall, installed, standalone, isIOS, isAndroid, install } = useInstall()
 
@@ -15,15 +13,14 @@ const version = __APP_VERSION__
 /**
  * 这页现在要自己把数据读起来。
  *
- * 它显示「候选池 N 道」「本地数据 N 道菜 / N 条记录」。早先每次都是从我的页点进来，
- * 而我的页在 onMounted 里已经把两个 store 灌过了，所以这页什么都不用做。
- * 但候选池的唯一入口挪到这里之后，`/#/settings` 会被直接打开（书签、刷新、
- * 从安装引导里返回），那时 store 还是空的，页面上就是「0 道」「0 条」——
- * 数据没丢，但看起来像丢了。load() 自带 loaded 幂等，重复调用不查库。
+ * 它显示「本地数据 N 道菜」。早先每次都是从我的页点进来，
+ * 而我的页在 onMounted 里已经把 store 灌过了，所以这页什么都不用做。
+ * 但 `/#/settings` 会被直接打开（书签、刷新、从安装引导里返回），
+ * 那时 store 还是空的，页面上就是「0 道」—— 数据没丢，但看起来像丢了。
+ * load() 自带 loaded 幂等，重复调用不查库。
  */
 onMounted(() => {
   void dishStore.load()
-  void logStore.loadAll()
 })
 
 /** 装上了就不再显示「怎么装」，整块换成一句状态。 */
@@ -103,31 +100,8 @@ const GUIDES = [
 const guideOpen = ref(false)
 
 const storageHint = computed(
-  () =>
-    `${dishStore.dishes.length} 道菜（其中 ${dishStore.favorites.length} 道已收藏） · ${logStore.allLogs.length} 条记录`,
+  () => `${dishStore.dishes.length} 道菜（其中 ${dishStore.favorites.length} 道已收藏）`,
 )
-
-/**
- * 清空记录。
- *
- * 二次确认走自绘弹层而不是 window.confirm：PWA 以 standalone 模式启动时
- * 系统会静默拦掉 confirm 并返回 false，点了看起来没反应。
- */
-const confirmingClear = ref(false)
-
-function askClearAll(): void {
-  confirmingClear.value = true
-}
-
-async function confirmClearAll(): Promise<void> {
-  confirmingClear.value = false
-  try {
-    await logStore.clearAll()
-    ui.showToast('已清空记录')
-  } catch {
-    ui.showToast('清空失败，请重试')
-  }
-}
 </script>
 
 <template>
@@ -201,18 +175,11 @@ async function confirmClearAll(): Promise<void> {
       </div>
     </section>
 
-    <section class="group">
-      <h2 class="group__title">菜品</h2>
-      <div class="card group__body">
-        <router-link to="/pool" class="row">
-          <span class="row__icon">🗂️</span>
-          <span class="row__label">候选池管理</span>
-          <span class="row__hint">{{ dishStore.dishes.length }} 道</span>
-          <span class="row__arrow">›</span>
-        </router-link>
-      </div>
-      <p class="group__note">候选池里停用的菜不会出现在转盘和菜谱页。</p>
-    </section>
+    <!--
+      这里原来有一行「候选池管理」，指向一个和菜谱页列同一份 518 道菜的页面 ——
+      两页重复到只差一个启用开关。现在那一页删了，开关搬到菜谱卡和菜谱详情页上
+      （收藏按钮左边），所以「菜品」这个分组也就没有别的内容了，整组一起删掉。
+    -->
 
     <section class="group">
       <h2 class="group__title">数据</h2>
@@ -222,12 +189,11 @@ async function confirmClearAll(): Promise<void> {
           <span class="row__label">本地数据</span>
           <span class="row__hint">{{ storageHint }}</span>
         </div>
-        <button type="button" class="row row--danger" @click="askClearAll">
-          <span class="row__icon">🧹</span>
-          <span class="row__label">清空饮食记录</span>
-          <span class="row__arrow">›</span>
-        </button>
       </div>
+      <!--
+        「清空饮食记录」1.9.5 删掉了：饮食记录功能整体下架，
+        没有记录可清，这个按钮点下去只会弹一句「已清空记录」然后什么都不变。
+      -->
       <p class="group__note">数据只存在这台设备上，不上传、不同步、不联网。</p>
     </section>
 
@@ -242,16 +208,6 @@ async function confirmClearAll(): Promise<void> {
       </div>
       <p class="group__note">转一下，交给运气决定。</p>
     </section>
-
-    <ConfirmDialog
-      :open="confirmingClear"
-      title="清空所有记录？"
-      message="菜谱和候选池里的菜不会动，只清掉饮食记录，不可恢复。"
-      confirm-text="清空"
-      danger
-      @confirm="confirmClearAll"
-      @cancel="confirmingClear = false"
-    />
   </div>
 </template>
 

@@ -7,11 +7,14 @@ import { useDishStore, useUiStore } from '@/stores'
 import { candyClass } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
 import { recommendByIngredients } from '@/utils/ai'
-import FavoriteStar from '@/components/FavoriteStar.vue'
+import { useDishActions } from '@/composables/useDishActions'
+import FavoriteButton from '@/components/FavoriteButton.vue'
+import DishCard from '@/components/DishCard.vue'
 
 const router = useRouter()
 const dishStore = useDishStore()
 const ui = useUiStore()
+const { toggleFavorite } = useDishActions()
 
 /**
  * 三级分类：大类（顶部横排）→ 小分类（左栏竖排）→ 食材（右侧网格）。
@@ -79,6 +82,18 @@ function pickGroup(title: string): void {
 function pickedCount(items2: string[]): number {
   return items2.filter((item) => selected.value.includes(item)).length
 }
+
+/**
+ * 某个大类下一共多少种食材（所有小分类加起来）。
+ *
+ * 数字挂在左侧筛选卡上，而不是右栏顶部另起一行「猪肉 9 种」——
+ * 那行既占垂直空间，又和左栏的「猪肉」重复了一次，说完还得再往下看 chip。
+ * 数量挨着名字，扫一眼就知道这一格有多少东西，点进去之前就有预期。
+ */
+function groupCount(title: string): number {
+  const g = tree.value.find((x) => x.title === title)
+  return g ? g.sub.reduce((n, s) => n + s.items.length, 0) : 0
+}
 /*
  * 这里原来还有「口味 / 分类」两排筛选项，与菜谱页完全重复。
  *
@@ -89,16 +104,22 @@ function pickedCount(items2: string[]): number {
  */
 const savingName = ref('')
 
-const SCENARIOS = [
-  { label: '冰箱里有鸡蛋和番茄', items: ['鸡蛋', '番茄'] },
-  { label: '下班只想快点搞定', items: ['面条', '鸡肉'] },
-  { label: '清淡一点养养胃', items: ['豆腐', '西兰花', '牛奶'] },
-]
-
 const recommendations = computed<CatalogEntry[]>(() => {
   if (!selected.value.length) return []
   return recommendByIngredients(selected.value)
 })
+
+/**
+ * 卡片上只露前两步做法。
+ *
+ * 这里是「推荐」不是「菜谱」——用户要判断的是「这道菜用得上我这几样东西吗」，
+ * 前两步足够看出主料下锅的顺序。五步全铺开，一张卡就从 150px 涨到 300px，
+ * 一屏只看得到两道的半张，和这一轮「省卡片高度来显示推荐菜品」正相反。
+ * 完整做法在详情页（`/recipes/:id`），卡片底部那条「查看完整做法 ›」就是入口。
+ */
+function stepPreview(steps: string): string {
+  return steps.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 2).join('\n')
+}
 
 function toggleIngredient(name: string): void {
   const idx = selected.value.indexOf(name)
@@ -112,10 +133,6 @@ function removeIngredient(name: string): void {
 
 function clearAll(): void {
   selected.value = []
-}
-
-function applyScenario(items: string[]): void {
-  selected.value = [...items]
 }
 
 /**
@@ -138,14 +155,8 @@ async function collect(entry: CatalogEntry): Promise<void> {
       ui.showToast('数据还没准备好，稍后再试')
       return
     }
-    if (dish.isFavorite) {
-      ui.showToast('已经收藏过了')
-      return
-    }
-    await dishStore.toggleFavorite(dish.id)
-    ui.showToast(`已收藏「${entry.name}」，候选池里也能转到了`)
-  } catch {
-    ui.showToast('收藏失败，请重试')
+    // 写库 + 提示文案统一在 useDishActions，这里只负责「先把 catalog 条目对到 Dish」
+    await toggleFavorite(dish)
   } finally {
     savingName.value = ''
   }
@@ -217,21 +228,6 @@ onMounted(() => {
       </div>
     </div>
 
-    <section v-if="!selected.length" class="scenarios">
-      <h2 class="section-title">没想好？试试这些</h2>
-      <div class="chips">
-        <button
-          v-for="s in SCENARIOS"
-          :key="s.label"
-          type="button"
-          class="chip"
-          @click="applyScenario(s.items)"
-        >
-          {{ s.label }}
-        </button>
-      </div>
-    </section>
-
     <!--
       食材网格必须一直显示。
       早先用 v-if="!selected.length" 包起来，结果选中第一种食材后整块网格当场消失，
@@ -264,7 +260,7 @@ onMounted(() => {
             :aria-selected="group.title === activeGroup"
             @click="pickGroup(group.title)"
           >
-            {{ group.title }}
+            {{ group.title }}<span class="cats__num">{{ groupCount(group.title) }}</span>
           </button>
         </div>
 
@@ -280,16 +276,13 @@ onMounted(() => {
               :aria-selected="sub.title === activeSub"
               @click="activeSub = sub.title"
             >
-              {{ sub.title }}
+              {{ sub.title }}<span class="rail__num">{{ sub.items.length }}</span>
+              <!-- 已选中的角标压在最右，和数量分开，两种数字不会看混 -->
               <span v-if="pickedCount(sub.items)" class="rail__dot">{{ pickedCount(sub.items) }}</span>
             </button>
           </div>
 
           <div class="pane">
-            <div class="pane__head">
-              <span class="pane__title">{{ activeSub }}</span>
-              <span class="pane__count">{{ items.length }} 种</span>
-            </div>
             <div class="chips">
               <button
                 v-for="item in items"
@@ -316,56 +309,63 @@ onMounted(() => {
     <template v-if="selected.length">
       <section class="results">
         <h2 class="section-title">
-          推荐做法 <small>{{ recommendations.length }} 条</small>
+          推荐菜品 <small>{{ recommendations.length }} 道</small>
         </h2>
 
         <div v-if="!recommendations.length" class="empty">
           <div class="empty__icon">🥲</div>
-          <p>这个组合暂时没有合适的做法</p>
+          <p>这个组合暂时没有合适的菜品</p>
           <p class="small">可以少选一种食材再试试</p>
         </div>
 
-        <article
+        <DishCard
           v-for="(recipe, index) in recommendations"
           :key="recipe.name"
           class="recipe"
           :class="{ 'recipe--featured': index === 0 }"
+          :name="recipe.name"
+          :icon="dishIcon(recipe.name, ingredientList(recipe))"
+          :flavor-tags="recipe.flavors.split('/').filter(Boolean)"
+          :category-tags="recipe.categories.split('/').filter(Boolean)"
+          :meal-labels="[mealText(recipe.meals)]"
+          :badge="index === 0 ? '最佳匹配' : ''"
+          :featured="index === 0"
           role="button"
           tabindex="0"
           @click="openRecipe(recipe)"
           @keydown.enter="openRecipe(recipe)"
         >
-          <div class="recipe__head">
-            <span class="recipe__emoji">{{ dishIcon(recipe.name, ingredientList(recipe)) }}</span>
-            <div class="recipe__title">
-              <div class="recipe__name-row">
-                <h3>{{ recipe.name }}</h3>
-                <span v-if="index === 0" class="badge">最佳匹配</span>
-              </div>
-              <div class="recipe__tags">
-                <span v-for="f in recipe.flavors.split('/')" :key="f" class="tag" :class="candyClass(f)">{{ f }}</span>
-                <span v-for="c in recipe.categories.split('/').filter(Boolean)" :key="c" class="tag">{{ c }}</span>
-                <span class="tag">{{ mealText(recipe.meals) }}</span>
-              </div>
-            </div>
-            <button
-              type="button"
-              class="fav favbtn"
-              :class="{ 'favbtn--on': isSaved(recipe.name) }"
+          <template #action>
+            <!--
+              收藏星统一用 FavoriteButton（和菜谱卡、转盘结果卡、详情页同一颗）。
+              这里不能用 DishActions：那张卡还要「启用 ｜ 停用」，
+              而食材页推荐的是 catalog 条目，收藏前才异步对到池里的 Dish ——
+              启用状态此刻根本不存在。所以只要星，不要开关。
+            -->
+            <FavoriteButton
+              :on="isSaved(recipe.name)"
+              :flat="index === 0"
               :disabled="savingName === recipe.name"
-              :aria-label="isSaved(recipe.name) ? '已收藏' : '收藏菜谱'"
-              :aria-pressed="isSaved(recipe.name)"
-              @click.stop="collect(recipe)"
-            >
-              <FavoriteStar :on="isSaved(recipe.name)" />
-            </button>
+              :label="isSaved(recipe.name) ? '已收藏' : '收藏菜谱'"
+              @click="collect(recipe)"
+            />
+          </template>
+
+          <p class="recipe__steps">{{ stepPreview(recipe.steps) }}</p>
+          <!--
+            食材和「查看完整做法」并成一行：食材靠左、入口靠右。
+            原来入口独占一行，一张卡白吃 26px 高度（含 margin），
+            而这一轮的目标是省高度多露一道菜 —— 它又不是主操作，
+            没有理由占一整行。用 margin-left:auto 顶到右边，
+            而不是给一个假的两列 grid：食材可能很短，grid 会留一段空隙。
+          -->
+          <div class="recipe__foot">
+            <p v-if="recipe.ingredients" class="recipe__ings">
+              <span class="small">主要食材：</span>{{ recipe.ingredients.split('/').join('、') }}
+            </p>
+            <p class="recipe__more">查看完整做法 ›</p>
           </div>
-          <p class="recipe__steps">{{ recipe.steps }}</p>
-          <p v-if="recipe.ingredients" class="recipe__ings">
-            <span class="small">主要食材：</span>{{ recipe.ingredients.split('/').join('、') }}
-          </p>
-          <p class="recipe__more">查看完整做法 ›</p>
-        </article>
+        </DishCard>
       </section>
     </template>
   </div>
@@ -432,15 +432,6 @@ onMounted(() => {
   opacity: 0.7;
 }
 
-.scenarios {
-  margin-top: 6px;
-}
-
-/*
- * 左栏固定 88px，右栏吃掉剩余宽度。
- * 用 grid 而不是 flex：左栏不能被长分类名撑开（会把右栏挤到半个 chip 宽），
- * 固定列宽后分类名超长也只在自己那一格里换行。
- */
 /*
  * 左栏固定 80px，右栏吃掉剩余宽度。
  * 用 grid 而不是 flex：左栏不能被长分类名撑开（会把右栏挤到半个 chip 宽），
@@ -461,22 +452,32 @@ onMounted(() => {
 
 /* 顶部大类：横排可横向滑动。6 个大类在 390px 宽下能排下，
    但字号放大或窄机型会挤，横滑比换行更稳，也不会撑高首屏。 */
+/*
+ * 六个大类铺成 4 × 2（1.9.5 从 3 × 2 改来）。
+ *
+ * 起因是用户要「省卡片高度来显示推荐菜品」—— 3 列时它占 86px（两行 37px + 间距），
+ * 改 4 列后仍是两行但每格窄 26px，高度不变；真正省下来的高度在下面：
+ * 4 列能放下 6 个，剩下 2 格空间给以后加的大类，不再一加就变三行。
+ * 量过：390px 下每格 81px，「肉禽 31」「蔬菜 60」这类两字名 + 两位数仍然一行放得下，
+ * e2e 里有一条逐个大类量 scrollWidth > clientWidth 的断言守着这件事。
+ *
+ * 早先为什么是 3 列：加上数量之后每个按钮宽了 20px 左右，
+ * 六项横排总共 481px，而可视宽度只有 338px —— 「主食」「水果」会有一半露在屏幕外。
+ * 换成网格之后六项一次看全。
+ */
 .cats {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
   padding: 2px 2px 4px;
 }
 
-.cats::-webkit-scrollbar {
-  display: none;
-}
-
 .cats__item {
-  flex: 0 0 auto;
-  padding: 8px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 9px 6px;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 600;
@@ -496,12 +497,51 @@ onMounted(() => {
   font-weight: 700;
 }
 
+/*
+ * 大类后面的数量。
+ *
+ * 未选中时是浅灰小字，选中时跟按钮文字一起反白但压到 0.72 透明 ——
+ * 数字是辅助信息，不能和「肉禽」两个大字同等份量；
+ * 完全不显示又不行：点进去之前得知道这一类里到底有多少东西。
+ */
+.cats__num {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.55;
+}
+
+.cats__item--active .cats__num {
+  opacity: 0.72;
+}
+
 /* 下面这段才是「左栏小分类 + 右栏食材」两栏 */
 .body {
   display: grid;
-  /* 左栏多给 6px：左边框 + 内边距 + 选中竖条之后，
-     78px 只剩 58px 给文字，「豆制品」会被压到换行。 */
-  grid-template-columns: 84px 1fr;
+  /*
+   * 左栏宽度：**固定 112px**，不随小分类名字长短变化。
+   *
+   * 这里试过两版才对：
+   *   · 一开始写死 `84px` —— 那是照着**三个字**的小分类调的，
+   *     四个字的「常见水果」差 1px，五个字的「瓜果茄豆 14」「米面粉条 11」
+   *     数字直接越出卡片 3px（用户截图指出）。
+   *   · 接着改成 `minmax(84px, max-content)` —— 溢出没了，但左栏变成
+   *     三字 86 / 四字 99 / 五字 106，**切大类时整栏宽度会跳**，
+   *     右栏 chip 跟着重排。用户又指出：「这框左右应该固定大小啊，
+   *     不能字体长度不一样，就又大又小的」。
+   *
+   * 所以现在取两者对的那一半：宽度固定，数值按**最长的小分类**留足。
+   * 实测「瓜果茄豆 14」需要 rail 106px（item 96 刚好装下），
+   * 这里给 112px，留 6px 余量。所有大类切换时左栏纹丝不动。
+   *
+   * 代价是左栏比原来宽 28px，右栏两列 chip 各窄 14px —— 量过，
+   * 「猪里脊」「西红柿」这类两三个字的食材仍然一行放得下，没有变差。
+   *
+   * 以后往 `INGREDIENT_GROUPS` 里加更长的小分类怎么办：
+   * `scripts/e2e-check.mjs` 里有一条断言逐个大类量 `scrollWidth > clientWidth`，
+   * 装不下会直接报出是哪一个大类的哪一个名字，照着调这个常量即可 ——
+   * 不用任何人靠肉眼记住「这里对宽度敏感」。
+   */
+  grid-template-columns: 112px 1fr;
   gap: 8px;
   align-items: start;
 }
@@ -530,8 +570,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   min-height: 40px;
-  /* 左内边距多留 10px 给选中态的竖条，右内边距烧掉角标位置，
-     文字区域才不会被角标挤成两行（「豆制品」三个字也要一行放得下）。 */
+  /* 左内边距多留 10px 给选中态的竖条；右内边距是给数字和角标留的呼吸空间。 */
   padding: 8px 14px 8px 10px;
   border-radius: 10px;
   font-size: 13px;
@@ -539,11 +578,43 @@ onMounted(() => {
   color: var(--muted);
   text-align: left;
   line-height: 1.3;
+  /*
+   * 名字永远一行。
+   *
+   * 宽度不在这里争 —— `.body` 的左栏是固定 112px，这一条跟着父级走。
+   * 中间那版曾用 `min-width: max-content` 让条目按内容撑宽，结果整栏跟着名字
+   * 长短变大变小（用户：「不能字体长度不一样，就又大又小的」）。
+   * 固定宽度下容积是够的：条目可用 96px，最长的「瓜果茄豆 + 14」正好 96px。
+   * 装不下会怎样：`e2e-check.mjs` 有一条逐个大类量 `scrollWidth > clientWidth`
+   * 的断言，会指名道姓报出是哪个大类哪个名字 —— 那时候调 `.body` 的 112px，
+   * 而不是让这一条自己撑开去破坏对齐。
+   */
   white-space: nowrap;
   transition: background 0.15s, color 0.15s;
 }
 
 /* 选中态用浅糖果底 + 左侧一条树莓竖条，比整块反白更轻，不会抢右侧内容 */
+/*
+ * 左栏小分类的数量，贴在名字后面。
+ *
+ * 早先右栏顶部有一行「猪肉 9 种」，把当前小分类名和数量又重复了一遍 ——
+ * 左栏刚刚点过的「猪肉」在上面原样再出现一次，白占一行高度。
+ * 数字挪到这里之后，右栏只剩 chip，一屏能多放一排食材。
+ */
+.rail__item .rail__num {
+  margin-left: auto;
+  padding-left: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.5;
+  /* 数字也不许被压：两位数（「14」「11」）被裁成「1」比整栏宽几像素糟得多 */
+  flex-shrink: 0;
+}
+
+.rail__item--active .rail__num {
+  opacity: 0.75;
+}
+
 .rail__item--active {
   background: var(--primary-soft);
   color: var(--primary-dark);
@@ -582,42 +653,35 @@ onMounted(() => {
 }
 
 /*
- * 右栏选项改成两列等宽网格。
- * 用 flex-wrap 时 chip 是「按文字长度挤在一起」的，7 个食材会挤成 3 行参差的
- * 小标签，右栏显得又空又碎，跟左边一列整齐的分类名对不上。
- * 两列等宽之后每个选项占同样大小，点击区域也更大（原来 chip 只有文字那么宽）。
+ * 右栏选项改成三列等宽网格（1.9.5 从两列改来）。
+ *
+ * 用户要「右区具体类目改成 3 列」，目的是省卡片高度去显示推荐菜品：
+ * 猪肉 9 个食材两列要 5 行（232px），三列 3 行（140px），
+ * 一屏就多出一个推荐卡的位置。
+ *
+ * 三列可用宽度：右栏 218px − 2 个 8px 间距 = 202，每格 67px。
+ * 三个字的最长食材「五花肉」13px 字号约 39px + 左右 padding 16px = 55px，余 12px；
+ * 更长的「千页豆腐」(4 字 ≈ 52px + 16 = 68px) 放不进 67px，
+ * 所以下面保留 `overflow-wrap: anywhere`，它折成两行而不是溢出格子 ——
+ * 折行的是个例，比整页降级回两列值得。
+ *
+ * 用 flex-wrap 时 chip 是「按文字长度挤在一起」的，7 个食材会挤成 3 行参差的小标签；
+ * 等宽网格之后每个选项占同样大小，点击区域也更大。
  */
 .pane .chips {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-
-/* 右栏标题：让「当前在看哪个小分类」有明确的落点。
-   早先右栏直接就是一片 chip，切左栏后只能靠 chip 内容反推现在在哪一组。 */
-.pane__head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 2px 2px 8px;
-}
-
-.pane__title {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text);
-}
-
-.pane__count {
-  font-size: 11px;
-  color: var(--muted);
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
 }
 
 .pane .chip {
   justify-content: center;
   width: 100%;
-  min-height: 40px;
-  padding: 6px 8px;
+  /* 40 → 36px（1.9.5）：三列之后每个 chip 更窄，40px 高会显得又瘦又长；
+     36px 仍在可点范围（WCAG 2.5.8 要求 24px 以上），一行省 4px，
+     猪肉 3 行就是 12px。 */
+  min-height: 36px;
+  padding: 5px 6px;
   font-size: 13px;
   /* 外层已经是浅糖果底，chip 用白底才分得出来；
      选中态仍走全局 .chip--active（树莓软底），不会被这条盖掉。 */
@@ -643,12 +707,15 @@ onMounted(() => {
   margin-top: 6px;
 }
 
+/*
+ * 卡片本体现在是 <DishCard>，深色「最佳匹配」和标签配色都在组件里。
+ *
+ * 这一页只留三样页面自己的东西：整卡可点的手感、步骤 / 食材行的排版、
+ * 以及深色卡上那枚收藏星 —— 深色底上粉色圆底会糊成一团，
+ * 换半透明白底 + 浅桃色星才分得清；已收藏仍保持满色渐变，
+ * 那一格是整页唯一的彩色锚点，盖成半透明就忘了它已经收藏过。
+ */
 .recipe {
-  background: var(--card);
-  border: 1px solid rgba(249, 185, 200, 0.32);
-  border-radius: var(--radius);
-  padding: 14px;
-  box-shadow: var(--shadow);
   margin-bottom: 12px;
   cursor: pointer;
   transition: transform 0.15s ease, box-shadow 0.15s ease;
@@ -664,31 +731,6 @@ onMounted(() => {
   outline-offset: 2px;
 }
 
-/* 「最佳匹配」用深墨底反白，是整页唯一一块深色 —— 深色在这里反而最抓眼，
-   比再叠一层彩色更有效，也和浅色卡片形成强对比。 */
-.recipe--featured {
-  background: linear-gradient(140deg, #3a2f33 0%, #4a3a3f 100%);
-  border-color: transparent;
-  color: #fff;
-}
-
-.recipe--featured .recipe__steps,
-.recipe--featured .recipe__ings {
-  color: #ecd9dd;
-}
-
-.recipe--featured .tag {
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffe3ea;
-}
-
-/*
- * 收藏按钮用全局 `.favbtn`（见 style.css），这里只处理深色「最佳匹配」卡。
- *
- * 深色卡上粉色底圈会糊成一团，所以换成半透明白底 + 浅桃色星；
- * 已收藏时让它保持满色渐变 —— 那一格是整页唯一的彩色锚点，
- * 盖成半透明反而看不出「这颗已经收藏过了」。
- */
 .recipe--featured .fav {
   border-color: rgba(255, 255, 255, 0.24);
   background: rgba(255, 255, 255, 0.14);
@@ -701,56 +743,6 @@ onMounted(() => {
   color: #fff;
 }
 
-.recipe--featured .badge {
-  background: var(--candy-berry);
-  color: var(--candy-berry-ink);
-}
-
-.recipe__head {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.recipe__emoji {
-  font-size: 26px;
-  line-height: 1.2;
-  flex-shrink: 0;
-}
-
-.recipe__title {
-  flex: 1;
-  min-width: 0;
-}
-
-.recipe__name-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.recipe__name-row h3 {
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.badge {
-  font-size: 10px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--primary-soft);
-  color: var(--primary-dark);
-  font-weight: 700;
-}
-
-.recipe__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
-}
-
 /* 收藏按钮的位置在这儿，视觉本体是全局 `.favbtn`。 */
 .fav {
   flex-shrink: 0;
@@ -758,14 +750,41 @@ onMounted(() => {
 
 .recipe__steps {
   font-size: 13px;
-  color: #5c4b52;
+  color: var(--ink-soft);
   line-height: 1.6;
   margin-top: 10px;
+  /*
+   * 一行一步。`steps` 里存的是换行分隔的步骤串，但 <p> 默认折叠换行 ——
+   * 不写这一条，五步会挤成一整段（截图里就是一大坨字）。
+   * pre-line 而不是 pre-wrap：保留换行、但允许自动折行，长句子才不会顶出卡片。
+   */
+  white-space: pre-line;
+}
+
+.recipe--featured .recipe__steps,
+.recipe--featured .recipe__ings {
+  color: #ecd9dd;
 }
 
 .recipe__ings {
   font-size: 12px;
   color: var(--muted);
+  /* 食材可能很长（五花肉 / 豆角 / 干辣椒…），入口必须留在右边不被挤走 */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * 食材在左、入口在右，同一行。
+ * 基线对齐：两边字号不同（12 / 12），用 flex-end 而不是 center ——
+ * 中文没有下伸部，「底边对齐」看起来比「居中」更稳。
+ */
+.recipe__foot {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
   margin-top: 6px;
 }
 
@@ -773,7 +792,10 @@ onMounted(() => {
   font-size: 12px;
   font-weight: 600;
   color: var(--primary-dark);
-  margin-top: 10px;
+  /* 顶到最右；食材再长也先压食材那一侧 */
+  margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .recipe--featured .recipe__more {

@@ -32,34 +32,10 @@ const routes: RouteRecordRaw[] = [
     meta: { nav: false, title: '菜谱详情' },
   },
   {
-    path: '/logs',
-    name: 'logs',
-    component: () => import('@/pages/LogsPage.vue'),
-    meta: { nav: true, title: '饮食记录' },
-  },
-  {
-    path: '/logs/add',
-    name: 'log-add',
-    component: () => import('@/pages/LogAddPage.vue'),
-    meta: { nav: false, title: '记一笔' },
-  },
-  {
-    path: '/logs/:id/edit',
-    name: 'log-edit',
-    component: () => import('@/pages/LogAddPage.vue'),
-    meta: { nav: false, title: '编辑记录' },
-  },
-  {
     path: '/my',
     name: 'my',
     component: () => import('@/pages/MyPage.vue'),
     meta: { nav: true, title: '我的' },
-  },
-  {
-    path: '/pool',
-    name: 'pool',
-    component: () => import('@/pages/PoolPage.vue'),
-    meta: { nav: false, title: '候选池管理', fallback: '/my' },
   },
   {
     path: '/settings',

@@ -1,59 +1,16 @@
-export function uid(prefix = ''): string {
-  const random = Math.random().toString(36).slice(2, 10)
-  return `${prefix}${Date.now().toString(36)}${random}`
-}
-
-/** 本地日期 YYYY-MM-DD（不是 UTC） */
-export function dateKey(d: Date = new Date()): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
-export function formatTime(ts: number): string {
-  const d = new Date(ts)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
-
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-
-export function formatDateLabel(key: string): string {
-  const [y, m, d] = key.split('-').map(Number)
-  const date = new Date(y, (m || 1) - 1, d || 1)
-  const today = dateKey()
-  const yesterday = dateKey(new Date(Date.now() - 86400000))
-  const base = `${m}月${d}日 ${WEEKDAYS[date.getDay()]}`
-  if (key === today) return `今天 · ${base}`
-  if (key === yesterday) return `昨天 · ${base}`
-  return `${y}年${base}`
-}
-
-/** 「12月16日 周三」，今天/昨天用相对说法。日分组标题用，比带年份的好读 */
-export function formatDayLabel(key: string): string {
-  const [y, m, d] = key.split('-').map(Number)
-  const date = new Date(y, (m || 1) - 1, d || 1)
-  const today = dateKey()
-  const yesterday = dateKey(new Date(Date.now() - 86400000))
-  const base = `${m}月${d}日 ${WEEKDAYS[date.getDay()]}`
-  if (key === today) return `今天 · ${base}`
-  if (key === yesterday) return `昨天 · ${base}`
-  return base
-}
-
-/** 'YYYY-MM' →「2026年12月」 */
-export function formatMonthLabel(monthKey: string): string {
-  const [y, m] = monthKey.split('-').map(Number)
-  return `${y}年${m}月`
-}
-
-/** 当前时段：<10 早餐，<15 午餐，否则晚餐 */
-export function currentMealTime(now: Date = new Date()): 'breakfast' | 'lunch' | 'dinner' {
-  const h = now.getHours()
-  if (h < 10) return 'breakfast'
-  if (h < 15) return 'lunch'
-  return 'dinner'
-}
+/*
+ * 通用工具。
+ *
+ * 1.9.5 删掉了一批函数：uid / dateKey / formatTime / formatDateLabel /
+ * formatDayLabel / formatMonthLabel / currentMealTime / parseMealTimes。
+ * 它们全部只服务于「饮食记录」—— 生成记录 id、按日期分组标题、判断
+ * 「今天该记到哪一餐」。记录功能整体下架后没有一个调用点了。
+ *
+ * 留着它们不是「以防万一」而是负债：这些函数看起来是通用的，
+ * 下一个想加时间功能的人会直接拿去用，于是又长出一套日期格式化，
+ * 而它们本来是照着记录页的需求长的（比如 formatDayLabel 的
+ * 「今天 · 12月16日 周三」格式，是为了那个列表的标题行）。
+ */
 
 export function shuffle<T>(arr: T[]): T[] {
   const a = arr.slice()
@@ -62,6 +19,11 @@ export function shuffle<T>(arr: T[]): T[] {
     ;[a[i], a[j]] = [a[j], a[i]]
   }
   return a
+}
+
+export function pickRandom<T>(arr: T[]): T | undefined {
+  if (!arr.length) return undefined
+  return arr[Math.floor(Math.random() * arr.length)]
 }
 
 /** 六色马卡龙 class 名，供风味标签使用（与 style.css 里的 --candy-* 对应） */
@@ -98,19 +60,4 @@ export function candyClass(tag: string): string {
  */
 export function candyTone(tag: string): string {
   return candyClass(tag).slice(CANDY_PREFIX.length)
-}
-
-export function pickRandom<T>(arr: T[]): T | undefined {
-  if (!arr.length) return undefined
-  return arr[Math.floor(Math.random() * arr.length)]
-}
-
-/** 中文斜杠串 → MealTime[]，无法识别回退午/晚餐 */
-export function parseMealTimes(text: string): Array<'breakfast' | 'lunch' | 'dinner'> {
-  const result: Array<'breakfast' | 'lunch' | 'dinner'> = []
-  if (text.includes('早')) result.push('breakfast')
-  if (text.includes('午') || text.includes('中')) result.push('lunch')
-  if (text.includes('晚')) result.push('dinner')
-  if (!result.length) return ['lunch', 'dinner']
-  return result
 }

@@ -3,7 +3,6 @@ const tabs = [
   { to: '/', label: '转盘', icon: '🎯' },
   { to: '/ingredients', label: '食材', icon: '🥕' },
   { to: '/recipes', label: '菜谱', icon: '📖' },
-  { to: '/logs', label: '记录', icon: '📝' },
   { to: '/my', label: '我的', icon: '👤' },
 ]
 </script>

@@ -81,7 +81,15 @@ const candidateMatch = candidateText.match(/每次从全部\s*(\d+)\s*道候选�
 check('转盘页展示候选数量文案', Boolean(candidateMatch), candidateText.slice(0, 200))
 const poolCount = candidateMatch ? Number(candidateMatch[1]) : 0
 check('候选池 ≥ 60', poolCount >= 60, `count=${poolCount}`)
-check('底部导航 5 项', (await page.locator('.nav .nav__item').count()) === 5)
+/*
+ * 底部导航 4 项：转盘 / 食材 / 菜谱 / 我的。
+ *
+ * 1.9.5 删掉「记录」之后从 5 项变成 4 项。这条断言当时忘了跟着改，
+ * 一直红着而没人看见（同一轮里还有一条「结果包含『就吃这个』」也是同样情况，
+ * 和下面「结果卡不再有『就吃这个』」正好互相打脸）。
+ * 断言写死了数量，就一定得跟着信息架构一起改 —— 否则它不是护栏，是噪音。
+ */
+check('底部导航 4 项', (await page.locator('.nav .nav__item').count()) === 4)
 // 标题左侧的品牌图标 + 右侧版本号徽章（参考图2 的头部样式）。
 check('转盘页标题有图标', (await page.locator('.hero__logo').count()) === 1)
 const heroVersion = await page.locator('.hero__version').innerText().catch(() => '')
@@ -116,127 +124,91 @@ if (box) {
 await page.waitForTimeout(3600)
 const resultVisible = await page.locator('.result').first().isVisible().catch(() => false)
 check('点击转盘出现结果', resultVisible)
+/*
+ * 结果卡上只剩「看做法」这一个主按钮。
+ *
+ * 这一条原来是「结果包含『就吃这个』」，1.9.5 删掉记录功能之后忘了改，
+ * 于是一直红着 —— 而紧接着下面又有一条「结果卡不再有『就吃这个』」。
+ * 两条断言要求相反的事，说明改信息架构时漏改了一条。
+ * 现在统一成后半句的语义：那个按钮**不该**在。
+ */
 if (resultVisible) {
   const resultText = await page.locator('.result').first().innerText()
-  check('结果包含「就吃这个」', resultText.includes('就吃这个'), resultText.slice(0, 120))
+  check('结果卡主按钮是「看做法」', resultText.includes('看做法'), resultText.slice(0, 120))
 }
 await shot('02-result')
 
-// 3. 就吃这个 → 写入记录
-// 连点 5 次只能落 1 条：早先 eatThis 没有任何守卫，5 次点击写了 5 行，
-// 记录页看起来就是「重复记录」。这里直接以记录条数为准，不看按钮文案。
-const eatBtn = page.getByRole('button', { name: /就吃这个/ })
-if (await eatBtn.count()) {
-  for (let i = 0; i < 5; i++) {
-    await eatBtn.first().click({ force: true }).catch(() => {})
-  }
-  await page.waitForTimeout(900)
+/*
+ * 3. 结果卡：只剩「看做法 + 启用/停用 + 收藏」三件事。
+ *
+ * 1.9.5 把「记到哪一餐？」「就吃这个」整块删了 —— 用户的原话是
+ * 「卡片做记录的功能也可以删了」。记录功能整体下架之后，那个按钮
+ * 点下去只会弹一句「已记录」，然后记录无处可看，是个假入口。
+ *
+ * 这里用**断言不存在**来锁住它：以后谁再把记录加回来，
+ * 这几条会立刻红，而不是等到用户发现按钮点了没处去。
+ */
+{
+  const resultText = await page.locator('.result').first().innerText()
+  check('结果卡有「看做法」', resultText.includes('看做法'), resultText.slice(0, 100))
+  check(
+    '结果卡不再有「就吃这个」',
+    !resultText.includes('就吃这个'),
+    resultText.slice(0, 120),
+  )
+  check(
+    '结果卡不再问「记到哪一餐」',
+    !resultText.includes('记到哪一餐'),
+    resultText.slice(0, 120),
+  )
+  const mealChips = await page.locator('.result__meals .chip').count()
+  check('结果卡没有餐段选择 chip', mealChips === 0, `.result__meals .chip = ${mealChips}`)
 }
 
 /*
- * 记完之后换餐段，不能再记一次。
+ * 3.1 记录页整条链路已经不在了。
  *
- * 早先的判据是「菜品 + 餐段」都对上才算已记录，于是点了「晚餐」按钮又变回可点，
- * 再记一条 —— 用户报的就是这个：换成晚餐，「就吃这个」又能按了。
- * 这里绕过 disabled 直接派发 click，模拟最坏情况下的误触。
+ * 直接访问 /#/logs 应该被兜底路由接走（router 里有 `/:pathMatch(.*)*` → '/'），
+ * 而不是白屏或 404 —— 老用户的书签、手机桌面图标都还会指向这个地址。
  */
-if (await page.locator('.result__meals .chip').count()) {
-  const eatTextAfter = await page.locator('.result__actions .btn--primary').innerText()
-  check('记完后按钮显示记到哪一餐', /已记到(早餐|午餐|晚餐)/.test(eatTextAfter), eatTextAfter)
-  await page.evaluate(() => {
-    const chips = [...document.querySelectorAll('.result__meals .chip')]
-    if (chips[1]) chips[1].dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    const b = document.querySelector('.result__actions .btn--primary')
-    for (let i = 0; i < 5; i++) b?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-  })
-  await page.waitForTimeout(900)
-}
-await page.goto(BASE + '/#/logs', { waitUntil: 'networkidle' })
-await page.waitForTimeout(900)
-const logCount = await page.locator('.log__action--danger').count()
-check('连点「就吃这个」只写一条记录', logCount === 1, `记录 ${logCount} 条`)
-check('换餐段也不会重复记录', logCount === 1, `记录 ${logCount} 条`)
-const logsText = await page.locator('body').innerText()
-check('记录页出现转盘写入的记录', /转盘/.test(logsText), logsText.slice(0, 300))
-await shot('03-logs')
-
-// 删除走自绘弹层，而不是 window.confirm。
-// PWA 从主屏图标以 standalone 模式启动时，系统会静默拦掉 confirm 并返回 false，
-// 于是「删除」按钮点了没反应 —— 这是用户实际报过的现象，必须由 e2e 看住。
-if (logCount > 0) {
-  await page.locator('.log__action--danger').first().click()
-  await page.waitForTimeout(500)
-  const dialogShown = await page.locator('.confirm').count()
-  check('删除先出自绘确认弹层', dialogShown === 1, `弹层 ${dialogShown} 个`)
-  if (dialogShown) {
-    await page.locator('.confirm .btn--danger').click()
-    await page.waitForTimeout(900)
-    const after = await page.locator('.log__action--danger').count()
-    check('确认后记录真的被删掉', after === logCount - 1, `${logCount} → ${after}`)
-  }
-}
-
-// 4. 记录页行内新增（不跳转）
-const urlBefore = page.url()
-const addInput = page.locator('.segment__input').first()
-if (await addInput.count()) {
-  await addInput.fill('测试煎蛋')
-  await addInput.press('Enter')
-  await page.waitForTimeout(600)
-  check('行内新增不跳转', page.url() === urlBefore, page.url())
-  check('行内新增后出现记录', (await page.locator('body').innerText()).includes('测试煎蛋'))
-} else {
-  check('记录页有行内新增输入框', false)
-}
-await shot('04-logs-added')
-
-// 4.1 历史视图按月折叠。
-// 早先是「一个日期一个标题、全部平铺」，记满一年就是 365 个小标题排下去，
-// 往上找上个月那顿得滑十几屏 —— 用户报的「记录多了要滑动半天」。
-// 现在两层折叠：月标题一行，点开才铺出日分组，默认只开最近一个月。
 {
-  const historyTab = page.locator('.tabs__item', { hasText: '历史' })
-  if (await historyTab.count()) {
-    await historyTab.click()
-    await page.waitForTimeout(700)
-
-    const monthHeads = page.locator('.month__head')
-    const monthCount = await monthHeads.count()
-    check('历史视图按月折叠', monthCount > 0, `月标题 ${monthCount} 个`)
-
-    if (monthCount > 0) {
-      // 默认只展开最近一个月：不展开时整页高度应该远小于「全摊开」的量级。
-      const openBodies = await page.locator('.month__body').count()
-      check('默认只展开最近一个月', openBodies <= 1, `展开 ${openBodies} 个月`)
-
-      const firstPressed = await monthHeads.first().getAttribute('aria-expanded')
-      check('最近一个月默认是展开态', firstPressed === 'true', `aria-expanded=${firstPressed}`)
-
-      // 点一下要能收起来，再点一下要能展开回来
-      await monthHeads.first().click()
-      await page.waitForTimeout(500)
-      const afterCollapse = await monthHeads.first().getAttribute('aria-expanded')
-      check('点月标题可以收起', afterCollapse === 'false', `aria-expanded=${afterCollapse}`)
-
-      await monthHeads.first().click()
-      await page.waitForTimeout(500)
-      const afterExpand = await monthHeads.first().getAttribute('aria-expanded')
-      check('再点一下可以展开', afterExpand === 'true', `aria-expanded=${afterExpand}`)
-
-      // 历史不能再渲染成一条无界长列表：月标题必须比日分组少得多，
-      // 全部摊平时这两个数会相等（一天一个标题）。
-      const dayTitles = await page.locator('.day__title').count()
-      check(
-        '月标题数量少于日标题（不是平铺）',
-        monthCount <= dayTitles || dayTitles === 0,
-        `月 ${monthCount} / 日 ${dayTitles}`,
-      )
-    }
-    await shot('04b-logs-history')
-  } else {
-    check('记录页有历史视图入口', false)
-  }
+  await page.goto(BASE + '/#/logs', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(700)
+  const wheelsVisible = await page.locator('.wheel-wrap').count()
+  check('/#/logs 已被兜底路由接走（不白屏）', wheelsVisible > 0, `转盘 ${wheelsVisible} 个`)
+  const leftoverNav = await page.locator('.nav__item', { hasText: '记录' }).count()
+  check('底部导航没有「记录」', leftoverNav === 0, `导航项 ${leftoverNav} 个`)
 }
+
+/*
+ * 3.2 底部导航从 5 项变 4 项。
+ *
+ * 数字本身要断言：删掉一项之后如果 CSS 还是按 5 等分排，
+ * 四个图标会挤在左边、右边空一条 —— 看起来像少加载了一个。
+ * 所以既数个数，也量每个 tab 的实际宽度是不是均分。
+ */
+{
+  await page.goto(BASE + '/#/', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(500)
+  const nav = await page.evaluate(() => {
+    const items = [...document.querySelectorAll('.nav__item')]
+    const navEl = document.querySelector('.nav')
+    return {
+      count: items.length,
+      widths: items.map((el) => Math.round(el.getBoundingClientRect().width)),
+      navW: navEl ? Math.round(navEl.getBoundingClientRect().width) : 0,
+      labels: items.map((el) => el.textContent.trim().replace(/\s+/g, '')),
+    }
+  })
+  check('底部导航 4 项', nav.count === 4, nav.labels.join('/'))
+  const navSpread = nav.navW ? Math.max(...nav.widths) - Math.min(...nav.widths) : 99
+  check(
+    '4 个导航项宽度均分（不是按 5 分留一条空）',
+    navSpread <= 2 && nav.widths.reduce((a, b) => a + b, 0) > nav.navW * 0.9,
+    `宽 ${nav.widths.join('/')} 差值 ${navSpread}px 导航 ${nav.navW}px`,
+  )
+}
+await shot('03-nav-4')
 
 // 5. 菜谱页
 await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
@@ -304,6 +276,118 @@ if (railCount > 1) {
   )
 }
 
+// 左栏每个小分类的文字和数字都不能被裁。
+//
+// 用户截图指出过：「瓜果茄豆 14」「米面粉条 11」的数字溢出卡片。
+// 根因是 `.body` 的左栏写死 `84px`，而那是照着**三个字**的小分类调出来的 ——
+// 四个字的「常见水果」差 1px，五个字的直接越界 3px。
+// 现在改成 `minmax(84px, max-content)` 按内容长，这条断言盯着它别退回去。
+//
+// 为什么逐个大类都量：溢出只在最长的小分类上出现，
+// 只看首屏（肉禽的大多是三个字）会全部通过 —— 我第一次就是这么漏掉的。
+{
+  const overflow = []
+  // 用 nth 下标点，不拿 allInnerTexts() 的文本去 hasText ——
+  // 大类按钮里套了 `<span class="cats__num">`，innerText 是「肉禽\n25」，
+  // 拿它回填 hasText 永远匹配不上（这里踩过一次，timeout 才报出来）。
+  const groupCount2 = await page.locator('.cats .cats__item').count()
+  for (let gi = 0; gi < groupCount2; gi++) {
+    const g = page.locator('.cats .cats__item').nth(gi)
+    const gName = (await g.innerText()).split('\n')[0].trim()
+    await g.click()
+    await page.waitForTimeout(200)
+    const bad = await page.evaluate(() =>
+      [...document.querySelectorAll('.rail .rail__item')]
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => `${el.textContent.trim()}(sw=${el.scrollWidth}/cw=${el.clientWidth})`),
+    )
+    if (bad.length) overflow.push(`${gName}: ${bad.join(',')}`)
+  }
+  check(
+    '左栏小分类的名字和数字都没被裁（全部大类）',
+    overflow.length === 0,
+    overflow.length ? overflow.join(' | ') : `${groupCount2} 个大类全部通过`,
+  )
+
+  // 左栏宽度必须**固定**：切大类时不能因为小分类名字长短而变。
+  // 用户的原话：「这框左右应该固定大小啊，不能字体长度不一样，就又大又小的」。
+  const railWidths = []
+  for (let gi = 0; gi < groupCount2; gi++) {
+    const g = page.locator('.cats .cats__item').nth(gi)
+    const gName = (await g.innerText()).split('\n')[0].trim()
+    await g.click()
+    await page.waitForTimeout(180)
+    const w = await page.evaluate(() =>
+      Math.round(document.querySelector('.rail').getBoundingClientRect().width),
+    )
+    railWidths.push(`${gName}=${w}`)
+  }
+  const uniqW = [...new Set(railWidths.map((s) => s.split('=')[1]))]
+  check(
+    '左栏宽度固定，不随大类的名字长短变化',
+    uniqW.length === 1,
+    uniqW.length === 1 ? `${uniqW[0]}px × ${groupCount2} 个大类` : railWidths.join(' '),
+  )
+
+  // 复位到第一个大类，后面的断言还指望默认状态
+  await page.locator('.cats .cats__item').first().click()
+  await page.waitForTimeout(200)
+}
+
+/*
+ * 食材页排版：顶部大类 4 列、右区食材 3 列（1.9.5）。
+ *
+ * 用户的诉求是「顶部筛选改成 4 列；右区具体类目改成 3 列的；
+ * 这样可以省卡片高度来显示推荐菜品」—— 一句话里既有做法（改列数）
+ * 也有目的（省高度给推荐区）。所以这里两组断言都写：
+ * 列数对了，而且实际省出高度了（右区高度必须比两列时低）。
+ *
+ * 两列时代的实测基线：猪肉小分类 9 个食材 → 5 行 × 40px + 4 × 8px = 232px。
+ * 三列 + 36px 高之后是 3 行 × 36 + 2 × 6 = 120px，省 112px。
+ * 断言写成「≤ 160px」而不是卡死 120px：字号或内边距微调 | 合理，但不能回到 200+。
+ */
+{
+  const grid = await page.evaluate(() => {
+    const cols = (sel) => {
+      const el = document.querySelector(sel)
+      if (!el) return 0
+      const tpl = getComputedStyle(el).gridTemplateColumns
+      return tpl.trim().split(/\s+/).filter(Boolean).length
+    }
+    const pane = document.querySelector('.pane')
+    return {
+      catsCols: cols('.cats'),
+      chipCols: cols('.pane .chips'),
+      catsRows: [...document.querySelectorAll('.cats__item')].length,
+      paneH: pane ? Math.round(pane.getBoundingClientRect().height) : 0,
+    }
+  })
+  check('顶部大类是 4 列', grid.catsCols === 4, `实际 ${grid.catsCols} 列，6 个大类排成 2 行`)
+  check('右区食材是 3 列', grid.chipCols === 3, `实际 ${grid.chipCols} 列`)
+
+  // 三列之后右区确实矮了。量的是当前小分类（默认是肉禽·猪肉，9 个食材 ——
+  // 全库食材最多的一组），那一组最能体现省下来的高度。
+  check(
+    '右区高度 ≤160px（三列省下的高度留给推荐菜品）',
+    grid.paneH > 0 && grid.paneH <= 160,
+    `当前 ${grid.paneH}px（两列时代基线 232px）`,
+  )
+
+  // 三列之后每格更窄，最长食材名不能溢出格子。
+  // 全库最长是 4 个字的「千页豆腐」/「五花肉」，量到过 69px 装得下；
+  // 这条防的是以后往 INGREDIENT_GROUPS 里加更长的名字。
+  const chipOverflow = await page.evaluate(() =>
+    [...document.querySelectorAll('.pane .chip')]
+      .filter((el) => el.scrollWidth > el.clientWidth + 1)
+      .map((el) => `${el.textContent.trim()}(sw=${el.scrollWidth}/cw=${el.clientWidth})`),
+  )
+  check(
+    '三列下食材名不溢出格子',
+    chipOverflow.length === 0,
+    chipOverflow.length ? chipOverflow.join(',') : '最长 4 字仍单行',
+  )
+}
+
 // 具体食材必须精确：水产里有「虾仁」「带鱼」，肉禽里有「猪肝」「牛腩」。
 // 这几种是早先被笼统记成「虾」「鱼」「猪肉」「牛肉」的那批，
 // 现在要能在分类里直接找到，不必翻整个大类。
@@ -334,7 +418,7 @@ if (chipCount > 0) {
   // 收藏必须真的写进 DB 的 isFavorite 字段。
   // 早先这里只断言「菜名出现在候选池」—— 而 323 道内置菜本来就在候选池，
   // 于是 DataCloneError 让收藏彻底失效时，这条断言照样是绿的（假阳性）。
-  const recName = (await page.locator('.recipe .recipe__name-row h3').first().innerText()).trim()
+  const recName = (await page.locator('.recipe .dishcard__name').first().innerText()).trim()
   await page.locator('.recipe .fav').first().click()
   await page.waitForTimeout(1200)
   const favState = await page.evaluate(async (name) => {
@@ -388,9 +472,85 @@ if (chipCount > 0) {
   // 用户点卡片毫无反应，所以这条要真点一次并核对 URL 与做法内容。
   await page.goto(BASE + '/#/ingredients', { waitUntil: 'networkidle' })
   await page.waitForTimeout(900)
-  await page.locator('.chip').filter({ hasText: '鸡蛋' }).first().click()
+  // 「鸡蛋」在「蛋奶」大类下，得先切大类再点 —— 早先这里能直接点到，
+  // 是因为页首那排「没想好？试试这些」场景 chip 里恰好也有「鸡蛋」，
+  // 而它已经被删掉了（用户说没用）。现在按真实导航路径走。
+  await page.locator('.cats .cats__item', { hasText: '蛋奶' }).click()
+  await page.waitForTimeout(300)
+  await page.locator('.pane .chip').filter({ hasText: '鸡蛋' }).first().click()
   await page.waitForTimeout(1200)
-  const cardName = (await page.locator('.recipe .recipe__name-row h3').first().innerText()).trim()
+  // 区块标题写「推荐菜品」而不是「推荐做法」（1.9.5 用户要求改的）。
+  // 下面列的是一道道**菜**，每张卡是一个菜名 + 标签，标题说「做法」
+  // 会让人以为点进去是菜谱步骤列表。单位从「条」跟着改成「道」。
+  const recTitle = (await page.locator('.results .section-title').innerText()).trim().replace(/\s+/g, ' ')
+  check(
+    '推荐区标题是「推荐菜品 N 道」',
+    /^推荐菜品\s*\d+\s*道$/.test(recTitle),
+    `读到「${recTitle}」`,
+  )
+  const cardName = (await page.locator('.recipe .dishcard__name').first().innerText()).trim()
+
+  // 卡片上的做法必须**真的换行**，而且不能露出字面的 `\n`。
+  // 这两个 bug 是同一处数据的两个方向，2026-12 一起被抓到：
+  //   ① catalog.ts 有 200 行把分隔符写成了 `\\n`（源码三字符），
+  //      渲染出来是看得见的反斜杠 + n；
+  //   ② 剩下 342 行数据是对的，但 `.recipe__steps` 是个 <p>，
+  //      浏览器把换行折叠成空格，五步挤成一整坨字。
+  // 只修一边都还看得见毛病，所以断言也拆成两条：
+  // 「有换行」证明 CSS 那半对，「没有反斜杠」证明数据那半对。
+  const stepsText = await page.locator('.recipe__steps').first().innerText()
+  const stepsLines = stepsText.split('\n').map((s) => s.trim()).filter(Boolean)
+  check(
+    '推荐卡的做法按步换行（不是挤成一整段）',
+    stepsLines.length >= 2,
+    `${stepsLines.length} 行`,
+  )
+  check(
+    '做法里没有字面的 \\n',
+    !stepsText.includes('\\n') && !stepsText.includes('\\'),
+    stepsText.includes('\\') ? `读到「${stepsText.slice(0, 40)}」` : '干净',
+  )
+  // 而且只露前两步 —— 五步全铺开一张卡就 300px，和「省卡片高度」正相反。
+  // 断言写成精确的 === 2 而不是 >= 2：后者恒真，等于没断言。
+  // innerText 不会因为视觉折行插 \n（只有 pre-line 保留的源码换行才算），
+  // 所以这个数字就是「渲染出来几段」。
+  check(
+    '推荐卡只露前两步做法',
+    stepsLines.length === 2,
+    `${stepsLines.length} 行`,
+  )
+
+  // 「查看完整做法 ›」要和「主要食材」共用一行，且贴在卡片右下角。
+  // 它原来独占一行，一张卡白吃 26px —— 而这一轮的目标正是省高度多露一道菜，
+  // 它又不是主操作。断言两件事，缺一不可：
+  //   ① 入口的顶边在食材那一行之内（同一行），而不是压在它底下；
+  //   ② 入口的右边贴近卡片内容区的右边（真的靠右，而不是缩在左边）。
+  const footGeom = await page.locator('.recipe__foot').first().evaluate((el) => {
+    const more = el.querySelector('.recipe__more')
+    const ings = el.querySelector('.recipe__ings')
+    const card = el.closest('.recipe')
+    const r = more.getBoundingClientRect()
+    const i = ings.getBoundingClientRect()
+    const c = card.getBoundingClientRect()
+    const style = getComputedStyle(card)
+    return {
+      sameRow: Math.abs(r.top - i.top) < i.height,
+      gapToRight: c.right - parseInt(style.paddingRight, 10) - r.right,
+      moreBottom: r.bottom,
+      cardBottom: c.bottom,
+    }
+  })
+  check(
+    '「查看完整做法」和食材同一行',
+    footGeom.sameRow,
+    footGeom.sameRow ? '同一行' : '不在同一行（退回了独占一行）',
+  )
+  check(
+    '「查看完整做法」贴在卡片右下角',
+    footGeom.gapToRight >= 0 && footGeom.gapToRight <= 2,
+    `距右内边 ${footGeom.gapToRight.toFixed(1)}px`,
+  )
+
   await page.locator('.recipe').first().click()
   await page.waitForTimeout(1500)
   const detailUrl = page.url()
@@ -406,43 +566,200 @@ if (chipCount > 0) {
   await shot('06-ingredients')
 }
 
-// 7. 候选池：加菜 + 预设不可删
-await page.goto(BASE + '/#/pool', { waitUntil: 'networkidle' })
-await page.waitForTimeout(700)
-const poolText = await page.locator('body').innerText()
-check('候选池列出预设菜品', poolText.includes('预设'))
-check('预设菜品标注不可删', poolText.includes('预设不可删'))
-// 候选池一次只渲染**一个**分组。
-// 早先是把所有分组一次铺开（318 道菜 × 152px ≈ 63 屏），点分类跳转要滑半天 ——
-// 改成「点哪一组就只显示哪一组」，列表内容被替换而不是滚动定位。
-// 所以这里断言的是「有且只有一组」，回到平铺会立刻变红。
-const poolGroupCount = await page.locator('.pool-group').count()
-check('候选池一次只渲染一组（不再平铺 63 屏）', poolGroupCount === 1, `groups=${poolGroupCount}`)
-const jumpCount = await page.locator('.jump__item').count()
-check('候选池有分类跳转条', jumpCount >= 2, `jump=${jumpCount}`)
-await shot('07-pool')
+// 7. 候选池页已删除；启用 / 停用开关搬到菜谱卡上（收藏按钮左边）
+//
+// 这一页原先列的就是那 518 道菜 —— 和菜谱页是同一份数据、同一批菜名，
+// 两页重复到只差一个启用开关。用户的原话：「我的菜谱和候选池管理有点重复了，
+// 把候选池管理删了吧，那个启用停用按钮改到我的菜谱，菜品页收藏按钮左边即可」。
+//
+// 所以这里断言的是「页没了 + 开关在菜谱页 + 开关真的能停用」，
+// 而不是把旧断言删掉了事 —— 停用仍然要有效，否则转盘会抽到用户明确关掉的菜。
+await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
+await page.waitForTimeout(800)
 
-// 「加菜」整条链路已经删掉了：候选池只做停用/收藏，菜谱从 518 道预设里来。
-// 早先池里能现加一道菜，加完还得再落一条同名菜谱，两头维护、菜谱页的「最近添加」
-// 也跟着变成一个月都没新数据的死区。这里锁住「不要再长回来」。
-const addEntryCount = await page.locator('.sheet, .topbar-add, .topbar__right a[href*="add"]').count()
-check('候选池没有加菜入口了', addEntryCount === 0, `残留 ${addEntryCount} 个`)
-const poolHasTip = (await page.locator('body').innerText()).includes('不能删除')
-check('候选池说明改成只停用不删除', poolHasTip)
+const poolRoute = await page.evaluate(async () => {
+  location.hash = '#/pool'
+  await new Promise((r) => setTimeout(r, 600))
+  return {
+    hash: location.hash,
+    // 候选池页的特征元素，一个都不该有
+    poolGroup: document.querySelectorAll('.pool-group').length,
+    jump: document.querySelectorAll('.jump__item').length,
+  }
+})
+check(
+  '候选池页已删除（/pool 不再渲染）',
+  poolRoute.poolGroup === 0 && poolRoute.jump === 0,
+  `pool-group=${poolRoute.poolGroup} jump=${poolRoute.jump} hash=${poolRoute.hash}`,
+)
+
+await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
+await page.waitForTimeout(800)
+
+/*
+ * 开关四代演进，断言跟着改：
+ *   1.9.3  40×24 圆角滑块，**不写字** → 用户「菜品的按钮没提示不知道作用」
+ *   1.9.4  前半「启用 ｜ 停用」两段并排 → 用户「文字占位置太多，效果太差了」
+ *   1.9.4末 单药丸按钮，只显示**当前**状态（两个字）→ 用户否掉加「已」
+ *   1.9.5  和收藏星同尺寸的圆形，星在上、开关在下 →
+ *          用户「启停按钮也做成和收藏按钮一样大小的圆形，统一一下，
+ *          然后上下排列，菜谱页是一样的，复用，别又搞几套代码」
+ *
+ * 现在断言五件事，每件都对应一次真实返工：
+ *   1. 选择器 .seg 还在（别再变回 .turn 那种无字滑块）；
+ *   2. 文字只有**两个字**，且是「启用」或「停用」其一 ——
+ *      「已启用」那种三个字也被用户否过（「加个已，按钮太长了」）；
+ *   3. 状态从 role=switch + aria-checked 读，不靠猜颜色；
+ *   4. **和收藏星等大**（34×34，圆角 50%）—— 用户要的「统一一下」；
+ *   5. 在收藏星**下面**（1.9.5 从「左边」改过来）。
+ *
+ * 第 4、5 条是同一个设计的两面：横排两个圆会让这一组宽 76px，
+ * 压掉菜名和「看做法」的宽度；竖排一列只有 34px。
+ */
+const switchCount = await page.locator('.recipe .seg').count()
+check('菜谱卡上有启用开关', switchCount > 0, `开关数=${switchCount}`)
+
+// 文字必须真的写出来，而且只能两个字；光有 aria-label 不算（用户看的是屏幕）
+const words = await page.evaluate(() => {
+  const seg = document.querySelector('.recipe .seg')
+  if (!seg) return { text: '', len: 0, ok: false }
+  const text = (seg.textContent || '').trim()
+  return {
+    text,
+    len: text.length,
+    ok: (text === '启用' || text === '停用') && text.length === 2,
+  }
+})
+check(
+  '启用开关写着「启用」或「停用」两个字',
+  words.ok,
+  `读到「${words.text}」长度 ${words.len}`,
+)
+
+/*
+ * 开关不再是「细胶囊」，而是和收藏星一样大的圆（1.9.5）。
+ *
+ * 上一代的口径是「比两段式 84px 窄，≤60px」；现在是「和星**等大**」，
+ * 所以从「宽度上限」改成「两个控件尺寸相等 + 圆角 50%」。
+ * 只卡宽度不够：一个 34×26 的胶囊宽度也是 34，但肉眼一看就不是一类东西。
+ */
+{
+  const size = await page.evaluate(() => {
+    const card = document.querySelector('.recipe')
+    const seg = card?.querySelector('.seg')
+    const fav = card?.querySelector('.favbtn')
+    if (!seg || !fav) return { ok: false, why: `.seg=${!!seg} .favbtn=${!!fav}` }
+    const s = seg.getBoundingClientRect()
+    const f = fav.getBoundingClientRect()
+    return {
+      ok:
+        Math.abs(s.width - f.width) < 0.5 &&
+        Math.abs(s.height - f.height) < 0.5 &&
+        Math.round(s.width) === 34,
+      segW: +s.width.toFixed(1),
+      segH: +s.height.toFixed(1),
+      favW: +f.width.toFixed(1),
+      favH: +f.height.toFixed(1),
+      radius: getComputedStyle(seg).borderRadius,
+    }
+  })
+  check(
+    '启用开关和收藏星等大（34×34 的圆）',
+    size.ok && size.radius === '50%',
+    size.why ?? `开关 ${size.segW}×${size.segH} 收藏 ${size.favW}×${size.favH} 圆角 ${size.radius}`,
+  )
+}
+
+/*
+ * 开关在收藏星**下面**（1.9.5）。
+ *
+ * 用户先说过「收藏按钮上移一部分，启用按钮做到收藏下面」，
+ * 后来又说「启停按钮也做成……圆形，统一一下，然后上下排列」。
+ * 两句话是同一件事：一列两个圆，星在上。
+ *
+ * 顺带守一条：这一列只有 34px 宽 —— 一旦有人把它们改回横排，
+ * 宽度立刻变成 76px，菜名可用的宽度就少掉 42px。
+ */
+const orderOk = await page.evaluate(() => {
+  const card = document.querySelector('.recipe')
+  if (!card) return { ok: false, why: '没有 .recipe' }
+  const sw = card.querySelector('.seg')
+  const fav = card.querySelector('.favbtn')
+  if (!sw || !fav) return { ok: false, why: `.seg=${!!sw} .favbtn=${!!fav}` }
+  const acts = card.querySelector('.dish-actions')
+  return {
+    ok:
+      sw.getBoundingClientRect().top > fav.getBoundingClientRect().top + 2 &&
+      Math.round(acts.getBoundingClientRect().width) === 34,
+    swTop: Math.round(sw.getBoundingClientRect().top),
+    favTop: Math.round(fav.getBoundingClientRect().top),
+    actsW: Math.round(acts.getBoundingClientRect().width),
+  }
+})
+check(
+  '启用开关在收藏星下面（整组只有 34px 宽）',
+  orderOk.ok,
+  orderOk.why ?? `开关 top=${orderOk.swTop} 收藏 top=${orderOk.favTop} 整组宽 ${orderOk.actsW}px`,
+)
+
+// 卡片不能被这一组撑破：宽了会折行，折行后整组竖排会跟文字挤在一起。
+{
+  const fit = await page.evaluate(() => {
+    const card = document.querySelector('.recipe')
+    const seg = card?.querySelector('.seg')
+    if (!card || !seg) return { ok: false, why: '找不到卡片或开关' }
+    const sr = seg.getBoundingClientRect()
+    return {
+      // 等高两行：34 + 7 + 34 = 75，允许 ±2 的舍入
+      ok: card.scrollWidth <= card.clientWidth + 1 && sr.height <= 36,
+      cardW: Math.round(card.getBoundingClientRect().width),
+      scrollW: card.scrollWidth,
+      clientW: card.clientWidth,
+      segW: Math.round(sr.width),
+      segH: Math.round(sr.height),
+    }
+  })
+  check(
+    '开关没有撑破卡片',
+    fit.ok,
+    fit.why ?? `卡 ${fit.cardW} 内容 ${fit.scrollW}/${fit.clientW} 开关 ${fit.segW}×${fit.segH}`,
+  )
+}
+
+// 停用必须真的生效：aria-checked 翻成 false，文字跟着变成「停用」。
+{
+  const firstSeg = page.locator('.recipe .seg').first()
+  const wasOn = await firstSeg.getAttribute('aria-checked')
+  const beforeText = (await firstSeg.innerText()).trim()
+  await firstSeg.click()
+  await page.waitForTimeout(600)
+  const nowOn = await firstSeg.getAttribute('aria-checked')
+  const nowText = (await firstSeg.innerText()).trim()
+  check(
+    '启用开关能切换（点一下变停用）',
+    wasOn === 'true' && nowOn === 'false' && nowText === '停用',
+    `${beforeText}(${wasOn}) → ${nowText}(${nowOn})`,
+  )
+  // 切回来，别让后面的断言抽不到菜
+  await firstSeg.click()
+  await page.waitForTimeout(500)
+  const restored = await firstSeg.getAttribute('aria-checked')
+  const restoredText = (await firstSeg.innerText()).trim()
+  check(
+    '启用开关能切回启用',
+    restored === 'true' && restoredText === '启用',
+    `恢复=${restored} 文字=${restoredText}`,
+  )
+}
+await shot('07-recipes-switch')
 
 // 8. 我的页
 await page.goto(BASE + '/#/my', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
 const myText = await page.locator('body').innerText()
-// 我的页的**菜单**里不再有候选池入口。
-// 它和设置页里那行指向同一个 /pool，用户看到两个菜单项还得猜是不是两个东西。
-// 候选池是「配置」，设置页是配置的家，所以只留设置里那个（见 8b）。
-//
-// 1.9.0 起顶部那三张统计卡本身可以点（数字 → 对应的页），候选卡会跳到 /pool。
-// 那不是第二个菜单入口：它是一个数字，点进来看明细是数字的常规行为，
-// 用户也不会把它和「候选池管理」那行混成两件事。所以这里只看 .menu 里的行。
-const poolLinks = await page.locator('.menu a[href*="/pool"]').count()
-check('我的页菜单里不再有候选池入口', poolLinks === 0, `菜单里的 pool 链接数=${poolLinks}`)
+// 候选池页已经整个删掉，所以哪里都不该再有 /pool 链接（菜单、统计卡、设置页都不会有）。
+const poolLinks = await page.locator('a[href*="/pool"]').count()
+check('全站不再有候选池入口', poolLinks === 0, `pool 链接数=${poolLinks}`)
 // 安装入口从「页面顶部横幅」挪进了设置页（顶部横幅会把整页顶出屏幕，见 §3.1）。
 // 所以这里断言的是「我的页能进设置」，安装本体在下一段单独验。
 check('我的页有设置入口', myText.includes('设置'), myText.slice(0, 200))
@@ -451,6 +768,45 @@ check('我的页有数据本地声明', /本地/.test(myText))
 // 这是「知道手机上装的是哪一版」的唯一入口，坏了必须能被发现。
 const versionText = await page.locator('.version').innerText().catch(() => '')
 check('我的页显示版本号', /^v\d+\.\d+\.\d+$/.test(versionText.trim()), `实际：${versionText || '(无)'}`)
+
+/*
+ * 统计卡 1.9.5 从三格改成两格。
+ *
+ * 第一格原本是「饮食记录」，跳 /logs —— 记录功能下架后那一格既没有数据
+ * 也没有去处。删掉之后如果 CSS 还按 `repeat(3, 1fr)` 排，两格只占 2/3 宽度、
+ * 右边空一条，看起来像第三格没加载出来。所以既数个数，也量是否铺满。
+ */
+{
+  const stats = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('.stats .stat')]
+    const wrap = document.querySelector('.stats')
+    const wrapW = wrap ? Math.round(wrap.getBoundingClientRect().width) : 0
+    return {
+      count: cards.length,
+      labels: cards.map((el) => el.getAttribute('href')),
+      sumW: Math.round(cards.reduce((a, el) => a + el.getBoundingClientRect().width, 0)),
+      wrapW,
+      heights: cards.map((el) => Math.round(el.getBoundingClientRect().height)),
+    }
+  })
+  check('我的页统计卡是两格', stats.count === 2, `实际 ${stats.count} 格`)
+  check(
+    '两格统计卡铺满整行（不是按 3 格留空）',
+    stats.wrapW > 0 && stats.sumW >= stats.wrapW * 0.9,
+    `卡宽和 ${stats.sumW}px / 容器 ${stats.wrapW}px`,
+  )
+  check(
+    '两张统计卡等高',
+    stats.heights.length === 2 && Math.abs(stats.heights[0] - stats.heights[1]) <= 2,
+    `高 ${stats.heights.join('/')}`,
+  )
+  check(
+    '统计卡不再指向记录页',
+    !stats.labels.some((h) => (h || '').includes('/logs')),
+    stats.labels.join(' '),
+  )
+}
+check('我的页不再提饮食记录', !/饮食记录|今天记了|[0-9]+ 条记录/.test(myText), myText.slice(0, 200))
 await shot('08-my')
 
 // 8b. 设置页：安装入口 + 候选池的唯一入口
@@ -459,12 +815,20 @@ await page.waitForTimeout(600)
 const settingsText = await page.locator('body').innerText()
 check('设置页有安装入口', settingsText.includes('装成 App'), settingsText.slice(0, 160))
 check('设置页有版本号', /v\d+\.\d+\.\d+/.test(settingsText))
-// 候选池现在只有一个入口，就在这页。
-const settingsPoolLinks = await page.locator('a[href*="/pool"]').count()
-check('设置页有候选池入口（唯一入口）', settingsPoolLinks === 1, `pool 链接数=${settingsPoolLinks}`)
-check('设置页入口叫候选池管理', settingsText.includes('候选池管理'))
+// 候选池页已删除，所以设置页里那行「候选池管理」也一并没了 ——
+// 那行指向的页面和菜谱页列同一份 518 道菜，只差一个启用开关，
+// 开关现在搬到了菜谱卡和菜谱详情页上（收藏按钮左边）。
+check('设置页不再有候选池入口', !settingsText.includes('候选池管理'), settingsText.slice(0, 160))
 // 导出数据没用了：删掉它，免得留一个点了没反馈的按钮。
 check('设置页不再有导出数据', !settingsText.includes('导出'))
+// 「清空饮食记录」1.9.5 删掉了：记录功能整体下架，没有记录可清。
+// 这个按钮留着比不显示更糟 —— 点下去弹确认、再弹「已清空记录」，
+// 但实际什么都不会变，用户会以为清了什么东西。
+check('设置页不再有清空记录', !settingsText.includes('清空饮食记录'), settingsText.slice(0, 200))
+{
+  const clearBtn = await page.locator('.row--danger').count()
+  check('设置页没有残留的危险操作行', clearBtn === 0, `.row--danger = ${clearBtn}`)
+}
 
 // 安装指引：一整块手风琴，收起时只留一行标题，点开才铺开三端步骤
 const guideHead = page.locator('.guides__head')
@@ -542,6 +906,150 @@ if (wheelCanvasBox) {
     () => document.documentElement.scrollHeight - window.innerHeight,
   )
   check('转盘页有结果时不溢出', resultOverflow <= 2, `溢出 ${resultOverflow}px`)
+
+  /*
+   * 结果卡上的收藏只增不撤。
+   *
+   * 转盘是「今天吃哪道」的一次决定，抽到没收藏过的顺手收下很自然；
+   * 但在这儿取消就成了「刚收下又反悔」，取消收藏归菜谱页。
+   *
+   * 断言写成「连点两次之后必定是实心，且最后一次提示含『已经收藏』」，
+   * 不依赖这道菜进来时的初始状态 —— 抽到哪道是随机的，
+   * 前面食材页那段也可能已经收藏过它：
+   *   · 起初未收藏：第一次收下（提示「已收藏」），第二次「已经收藏过了」
+   *   · 起初已收藏：两次都只提示「已经收藏过了」
+   * 两种情况第二次点完都必须是实心。要是还留着 toggle 的语义，第二次就变空了。
+   *
+   * 顺带守住那个快照 bug：`wheelDishes` 存的是开转那一刻的对象，
+   * 收藏后没按 id 回填的话星标会点了没反应 —— 下面「仍是实心」这条会直接挂。
+   */
+  const resultFav = page.locator('.result .dish-actions .favbtn')
+  await resultFav.click()
+  await page.waitForTimeout(400)
+  await resultFav.click()
+  await page.waitForTimeout(500)
+  const favStillOn = await resultFav.evaluate((el) => el.classList.contains('favbtn--on'))
+  const favToast = await page.evaluate(
+    () => document.querySelector('.toast')?.textContent?.trim() ?? '',
+  )
+  check(
+    '结果卡收藏后不能取消（只提示已收藏）',
+    favStillOn && /已经收藏/.test(favToast),
+    `连点两次后实心=${favStillOn} 提示=「${favToast}」`,
+  )
+
+  /*
+   * 结果卡上也能启用 / 停用（1.9.4 新增，1.9.5 随开关改版一并调整）。
+   *
+   * 开关现在是**和收藏星同尺寸的圆**：只写当前状态的两个字（「启用」/「停用」），
+   * 状态另由 role=switch + aria-checked + 实心/描边表达。
+   * 上一代「启用 ｜ 停用」两段式在这个位置上量出 84px、
+   * 吃掉动作行 42% 的宽度，把主按钮挤到折行 —— 用户的原话是
+   * 「文字占位置太多，效果太差了」。
+   *
+   * 停用之后这道菜不会被再抽到，但**当前这张卡不能关** ——
+   * 用户可能只是想让下次别再抽到它，这顿还是想吃。
+   * 所以最后一条断言是「卡还开着」，不是「卡关了」。
+   *
+   * 布局这次一并改了口径（1.9.5）：早先量「动作行总高 ≤40」，
+   * 因为那时主按钮和两个控件横排，谁把行撑高就说明谁在抢宽度。
+   * 现在控件竖排一列（34+7+34=75），整行 75px 是**正常**的，
+   * 再拿 40 去卡只会误报 —— 改守「主按钮自己的排版没被挤坏」。
+   */
+  const resultSeg = page.locator('.result .dish-actions .seg')
+  check('结果卡上有启用开关', (await resultSeg.count()) === 1)
+  const segText = (await resultSeg.innerText()).trim()
+  check(
+    '结果卡开关只写「启用」或「停用」两个字',
+    segText === '启用' || segText === '停用',
+    `读到「${segText}」（${segText.length} 字）`,
+  )
+  /*
+   * 三件事一次量完，对应三句用户原话：
+   *   「收藏按钮上移一部分，启用按钮做到收藏下面」→ 星在上、开关在下；
+   *   「启停按钮也做成和收藏按钮一样大小的圆形，统一一下」→ 34×34 且同尺寸；
+   *   「别又搞几套代码」→ 三处共用 DishActions，这里量到的就是同组件产物。
+   *
+   * 顺带守一条：这一列必须只有 34px 宽。改回横排会立刻变 76px，
+   * 主按钮就得少 42px —— 那正是这一整轮返工的起点。
+   */
+  const stackGeom = await page.evaluate(() => {
+    const acts = document.querySelector('.result .dish-actions')
+    const star = document.querySelector('.result .dish-actions .favbtn')
+    const seg = document.querySelector('.result .dish-actions .seg')
+    if (!acts || !star || !seg) return { ok: false, why: '缺控件' }
+    const s = star.getBoundingClientRect()
+    const g = seg.getBoundingClientRect()
+    const btn = document.querySelector('.result__actions .btn--primary')
+    const br = btn ? btn.getBoundingClientRect() : null
+    return {
+      starW: +s.width.toFixed(1),
+      starH: +s.height.toFixed(1),
+      segW: +g.width.toFixed(1),
+      segH: +g.height.toFixed(1),
+      segTop: Math.round(g.top),
+      starTop: Math.round(s.top),
+      actsW: Math.round(acts.getBoundingClientRect().width),
+      radius: getComputedStyle(seg).borderRadius,
+      btnW: br ? Math.round(br.width) : 0,
+      btnH: br ? Math.round(br.height) : 0,
+    }
+  })
+  check(
+    '结果卡星在上、开关在下（一列 34px）',
+    stackGeom.segTop > stackGeom.starTop + 2 && stackGeom.actsW === 34,
+    `星 top=${stackGeom.starTop} 开关 top=${stackGeom.segTop} 整组宽 ${stackGeom.actsW}px`,
+  )
+  check(
+    '结果卡启停按钮和收藏星等大（34×34 的圆）',
+    stackGeom.starW === 34 &&
+      stackGeom.segW === 34 &&
+      stackGeom.segH === 34 &&
+      stackGeom.radius === '50%',
+    `星 ${stackGeom.starW}×${stackGeom.starH} 开关 ${stackGeom.segW}×${stackGeom.segH} 圆角 ${stackGeom.radius}`,
+  )
+  check(
+    '主按钮吃满剩余宽度（≥220px、48px 高，没折行）',
+    stackGeom.btnW >= 220 && stackGeom.btnH === 48,
+    `看做法 ${stackGeom.btnW}×${stackGeom.btnH}`,
+  )
+  // 结果卡整体放大过：卡宽要接近转盘宽度（358），不能再缩在 340 以内
+  const resultCardW = await page.evaluate(() =>
+    Math.round(document.querySelector('.result')?.getBoundingClientRect().width ?? 0),
+  )
+  check(
+    '结果卡宽度放大到 ≥340px（和转盘同宽）',
+    resultCardW >= 340,
+    `卡宽 ${resultCardW}px（改版前上限 340，实测常为 340 以下）`,
+  )
+
+  // 点一下切到停用
+  await resultSeg.click()
+  await page.waitForTimeout(700)
+  const afterDisable = await page.evaluate(() => ({
+    checked: document.querySelector('.result .dish-actions .seg')?.getAttribute('aria-checked'),
+    text: document.querySelector('.result .dish-actions .seg')?.textContent?.trim(),
+    toast: document.querySelector('.toast')?.textContent?.trim() ?? '',
+    stillOpen: !!document.querySelector('.result'),
+  }))
+  check(
+    '结果卡能停用且说清后果',
+    afterDisable.checked === 'false' &&
+      afterDisable.text === '停用' &&
+      /不会出现在转盘里/.test(afterDisable.toast),
+    `aria-checked=${afterDisable.checked} 文字=「${afterDisable.text}」 提示=「${afterDisable.toast}」`,
+  )
+  check('停用后结果卡不关（这顿还想吃）', afterDisable.stillOpen)
+  // 再点一下启用回来，免得影响后面的断言
+  await resultSeg.click()
+  await page.waitForTimeout(500)
+  const reEnabled = await resultSeg.getAttribute('aria-checked')
+  const reText = (await resultSeg.innerText()).trim()
+  check(
+    '结果卡能再启用回来',
+    reEnabled === 'true' && reText === '启用',
+    `aria-checked=${reEnabled} 文字=「${reText}」`,
+  )
 
   // 点空白处收起弹窗，应当回到转盘，且「再转一次」还在（转盘已经停在某格上）
   await page.mouse.click(195, 40)
@@ -623,7 +1131,7 @@ check(
 )
 
 // 选项必须齐全：面板上每个 chip 都要能在常量里对上，且不能缺项。
-// 数值来自 src/types（口味 12 / 分类 11），check:data 另有一条
+// 数值来自 src/types（口味 12 / 分类 10），check:data 另有一条
 // 「每一项都真能筛出菜」的断言，两边合起来才算「全且能用」。
 const drawerChips = await page.evaluate(() => {
   const out = {}
@@ -639,8 +1147,8 @@ check(
   `${(drawerChips['口味'] ?? []).length} 项：${(drawerChips['口味'] ?? []).join(',')}`,
 )
 check(
-  '筛选抽屉分类齐全（11 项）',
-  (drawerChips['菜品分类'] ?? []).length === 11,
+  '筛选抽屉分类齐全（10 项）',
+  (drawerChips['菜品分类'] ?? []).length === 10,
   `${(drawerChips['菜品分类'] ?? []).length} 项：${(drawerChips['菜品分类'] ?? []).join(',')}`,
 )
 check(
@@ -676,8 +1184,9 @@ check('勾口味能筛出菜（不是 0 道）', nAfter > 0 && nAfter < nBefore,
 await shot('08d-filter-drawer')
 
 // 顶栏必须是圆角浮动卡片，不能是通栏方板。
-// 早先 margin:0 -16px + 无圆角，详情/编辑/新建/候选池/设置五个页面顶上都是方角横条。
-await page.goto(BASE + '/#/pool', { waitUntil: 'networkidle' })
+// 早先 margin:0 -16px + 无圆角，详情/编辑/设置几个页面顶上都是方角横条。
+// 测量对象原先用候选池页，那一页已经删掉，改用设置页（同样是带 TopBar 的子页）。
+await page.goto(BASE + '/#/settings', { waitUntil: 'networkidle' })
 await page.waitForTimeout(900)
 const barGeo = await page.evaluate(() => {
   const el = document.querySelector('.topbar')
@@ -700,8 +1209,23 @@ check(
 // 菜谱页：卡片自带收藏按钮；筛选只留口味/分类，常用项优先、其余收进「更多」
 await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
 await page.waitForTimeout(1100)
-const favBtnCount = await page.locator('.recipe__fav').count()
+/*
+ * 1.9.4 起卡片上的操作区统一由 `DishActions.vue` 渲染（开关 + 星标），
+ * 不再是各页手写一套 `<button class="recipe__fav">`。
+ * 所以这里跟着改成组件里的真实类名 —— 选择器过时会让这条断言永远为 0，
+ * 看着是 FAIL，其实是被重构甩掉了的探针（这轮就是这么挂了一次）。
+ *
+ * 顺带多查一件事：操作区里应当**同时**有开关和星标。
+ * 只数星标的话，将来有人把开关删了这条照样绿。
+ */
+const favBtnCount = await page.locator('.recipe .dish-actions .favbtn').count()
 check('菜谱卡片有收藏按钮', favBtnCount > 0, `按钮数 ${favBtnCount}`)
+const segInCard = await page.locator('.recipe .dish-actions .seg').count()
+check(
+  '菜谱卡片的操作区=开关+星标（共用 DishActions）',
+  segInCard === favBtnCount,
+  `开关 ${segInCard} / 星标 ${favBtnCount}`,
+)
 
 // 排序和「最近添加」都删了：加菜入口没了之后，最近添加永远是空的死区；
 // 「按菜名」用户也看不懂为什么需要它。只剩「只看收藏」，单独做成一个开关。
@@ -717,6 +1241,67 @@ check(
     !filterRows.some((r) => r.trim() === '食材'),
   filterRows.join('/'),
 )
+
+// 行的顺序固定为 菜品分类 → 口味。
+// 1.9.1 之前是口味在前，用户要求对调：先想「吃哪一类」比先想「什么味道」更常见，
+// 而且分类只有 10 个、口味 12 个，把短的那行放上面，两行都还能各自排成一行。
+check(
+  '菜谱页筛选顺序是 菜品分类 → 口味',
+  filterRows.map((r) => r.trim()).join('→') === '菜品分类→口味',
+  filterRows.join('→'),
+)
+
+/*
+ * 6. 卡片必须带菜品分类，且顺序是 分类 → 口味 → 餐段。
+ *
+ * 早先卡片只渲染 口味 + 餐段，分类只在筛选栏里有 —— 用户能按「汤羹」筛，
+ * 筛完却看不出卡片为什么在里面。这条锁住三件事：分类出现了、排在最前、
+ * 且卡片是同一套组件（菜谱页和食材页用同一个 .dishcard）。
+ */
+{
+  const firstCard = page.locator('.recipe').first()
+  const cardTags = await firstCard.locator('.dishcard__tags .tag').allInnerTexts()
+  // 分类白名单：1.9.4 去掉「疗养餐」「夜宵」（场景/目的，不是这道菜是什么），
+  // 新增「面食」「粉食」（从主食里拆出来的两个形态类）。
+  const cats = ['家常菜', '减脂餐', '汤羹', '面食', '粉食', '主食', '下饭菜', '凉菜', '放纵餐', '甜品']
+  const firstIsCategory = cats.includes(cardTags[0]?.trim() ?? '')
+  check('菜谱卡显示菜品分类', cardTags.some((t) => cats.includes(t.trim())), cardTags.join('/'))
+  check('卡上分类排在最前（分类 → 口味 → 餐段）', firstIsCategory, cardTags.join('/'))
+
+  // 三处卡片必须是同一个组件，否则「同步」就是句空话
+  const hasDishCard = (await page.locator('.recipe.dishcard').count()) > 0
+  check('菜谱卡用的是统一的 DishCard 组件', hasDishCard)
+}
+
+/*
+ * 7. 不能有「其他」分组，也不能有「自建」字样。
+ *
+ * 「其他」是老库残留标签（孕妇餐/儿童餐/早餐/快手菜，现有分类体系里已经不存在）
+ * 被「取最具体分类」规则选中、又找不到对应分桶之后堆出来的。
+ * 数据本身干净，根因是 SEED_VERSION 没跟着分类体系走 —— 这里锁住结果：
+ * 菜谱页的分类筛选里不许出现「其他」，全页不许出现「自建」。
+ *
+ * 原先这段跑在候选池页上，那一页已经删掉（和菜谱页重复），改在菜谱页验。
+ */
+{
+  await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(900)
+  // 展开「更多」才能看到全部分类 chip，否则只验了常用的那 3 个
+  const moreBtn = page.locator('.filters__more').first()
+  if (await moreBtn.count()) {
+    await moreBtn.click().catch(() => {})
+    await page.waitForTimeout(400)
+  }
+  const chipTexts = await page.locator('.filters .chip, .filter-bar .chip').allInnerTexts().catch(() => [])
+  check('分类里没有「其他」', !chipTexts.some((t) => t.includes('其他')), chipTexts.join('/'))
+  const bodyText = await page.locator('body').innerText()
+  check('页面不再出现「自建」字样', !/自建/.test(bodyText))
+  // 快手菜已删除，任何地方都不该再露出来
+  check('页面不再出现「快手菜」', !/快手菜/.test(bodyText))
+
+  await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(900)
+}
 
 // 筛选不能超出屏幕。用户报的就是这个：一屏塞不下的筛选项被切在右边，
 // 后面的选项根本看不见。改成「常用 5 项 + 更多」两段之后，
@@ -750,8 +1335,9 @@ if (await moreBtn.count()) {
 await shot('09-recipes-filters')
 
 // 9. 直接打开子页，返回不退出应用
+// 测量对象原先是 /#/pool，该页已删；改用 /#/settings（同样 nav:false + fallback:'/my'）
 const sub = await context.newPage()
-await sub.goto(BASE + '/#/pool', { waitUntil: 'networkidle' })
+await sub.goto(BASE + '/#/settings', { waitUntil: 'networkidle' })
 await sub.waitForTimeout(700)
 const backBtn = sub.locator('.topbar__back')
 if (await backBtn.count()) {

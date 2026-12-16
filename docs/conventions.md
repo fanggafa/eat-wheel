@@ -467,11 +467,11 @@ GitHub 默认的 `Merge pull request #n from ...` 要改掉。
 | 配色 / 视觉规范 | `DESIGN.md` §8 + `docs/conventions.md` §2 + `check-palette.mjs` 断言 |
 | 路由 / 页面 | `README.md` 功能一览 + 目录结构；`docs/architecture.md` §3 |
 | 数据结构 / DB schema | `DESIGN.md` §4 + `docs/architecture.md` §4，**升 DB version** |
-| 预设菜品 / 详细做法 | `docs/dish-authoring.md` 的计数表（有 518 / 139 / 120 这些硬数字） |
+| 预设菜品 / 详细做法 | `docs/dish-authoring.md` 的计数表（有 518 / 161 / 120 这些硬数字） |
 | 新增 npm 脚本 | `README.md` 命令表 + `docs/conventions.md` §4.1 |
 | PWA / 缓存策略 | `docs/deployment.md`；改 `vite.config.ts` 后必须重新核对离线行为 |
 
-**文档里的数字必须能被验证。** `docs/dish-authoring.md` 里的 518 / 139 / 120
+**文档里的数字必须能被验证。** `docs/dish-authoring.md` 里的 518 / 161 / 120
 对应 `check:data` 的输出（它直接数 `catalog.ts` 的 `ROWS`、`INGREDIENT_GROUPS`
 与 `details.ts` 的 `DETAILS`）——
 改数据不改文档，下一个人就会照着错数字做决策。

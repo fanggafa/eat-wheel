@@ -3,15 +3,15 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import WheelCanvas from '@/components/WheelCanvas.vue'
 import FilterDrawer from '@/components/FilterDrawer.vue'
-import FavoriteStar from '@/components/FavoriteStar.vue'
-import { useDishStore, useLogStore, useUiStore } from '@/stores'
+import DishActions from '@/components/DishActions.vue'
+import DishCard from '@/components/DishCard.vue'
+import { useDishStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, type Dish, type MealTime, type WheelFilters } from '@/types'
-import { candyClass, currentMealTime, pickRandom, shuffle } from '@/utils/common'
+import { pickRandom, shuffle } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
 
 const router = useRouter()
 const dishStore = useDishStore()
-const logStore = useLogStore()
 
 const ui = useUiStore()
 
@@ -23,7 +23,6 @@ const filters = ref<WheelFilters>({ mealTime: '', flavors: [], categories: [] })
 const drawerVisible = ref(false)
 const wheelDishes = ref<Dish[]>([])
 const resultDish = ref<Dish | null>(null)
-const chosenMeal = ref<MealTime>('lunch')
 const spinning = ref(false)
 const size = ref(300)
 
@@ -36,16 +35,6 @@ const size = ref(300)
  */
 const hasSpun = ref(false)
 
-/**
- * 「就吃这个」的记录状态：记住哪道菜记到了哪一餐，同一组合只记一次。
- *
- * 早先按钮可以连点，每点一次就写一条，记录页里堆满同名同餐段的重复记录。
- * 换一道菜或换一个餐段就重新可记 —— 那本来就是另一次「吃」。
- */
-const loggedDishId = ref('')
-const loggedMeal = ref<MealTime | ''>('')
-const logging = ref(false)
-
 const wheelNames = computed(() => wheelDishes.value.map((d) => d.name))
 const candidates = computed(() => dishStore.filter(filters.value))
 
@@ -57,28 +46,6 @@ const filterChips = computed(() => {
 })
 
 const hasFilter = computed(() => filterChips.value.length > 0)
-
-const resultMealTimes = computed<MealTime[]>(() => {
-  if (!resultDish.value) return []
-  const supported = resultDish.value.mealTimes.filter((m) => m !== 'snack')
-  return supported.length ? supported : resultDish.value.mealTimes
-})
-
-/**
- * 餐段提示。
- *
- * 早先只要菜品在「当前时段」不支持就弹一句「这个点通常不吃这个，已按菜品习惯选为午餐」，
- * 读起来像在指责用户，而且「通常不吃」这种判断本来就没有依据 ——
- * 数据里只有「这道菜适合哪些餐段」，没有「这个点该不该吃」。
- * 现在只说事实：默认记到哪一餐，用户可以改。
- */
-const mealHint = computed(() => {
-  if (!resultDish.value) return ''
-  const supported = resultDish.value.mealTimes.filter((m) => m !== 'snack')
-  if (!supported.length) return ''
-  if (supported.length === 1) return `这道菜一般记在${MEAL_LABELS[supported[0]]}`
-  return ''
-})
 
 function resize(): void {
   /*
@@ -99,12 +66,6 @@ function resize(): void {
   const byWidth = window.innerWidth - 56
   const byHeight = window.innerHeight - CHROME
   size.value = Math.round(Math.min(360, Math.max(200, Math.min(byWidth, byHeight))))
-}
-
-function defaultMeal(dish: Dish): MealTime {
-  const current = currentMealTime()
-  if (dish.mealTimes.includes(current)) return current
-  return dish.mealTimes.find((m) => m !== 'snack') ?? dish.mealTimes[0] ?? 'lunch'
 }
 
 /**
@@ -145,9 +106,6 @@ async function spinNow(): Promise<void> {
   const chosen = pickRandom(candidates.value) as Dish
   const rest = shuffle(candidates.value.filter((d) => d.id !== chosen.id)).slice(0, 11)
   wheelDishes.value = shuffle([chosen, ...rest])
-  // 换了菜就重新可记。不重置的话，上一道的「已记录」会粘在新结果上。
-  loggedDishId.value = ''
-  loggedMeal.value = ''
   await nextTick()
   const index = wheelDishes.value.findIndex((d) => d.id === chosen.id)
   wheelRef.value?.spin(index)
@@ -159,7 +117,6 @@ function handleSpinEnd(_item: string, index: number): void {
   const dish = wheelDishes.value[index]
   if (dish) {
     resultDish.value = dish
-    chosenMeal.value = defaultMeal(dish)
   }
 }
 
@@ -197,66 +154,28 @@ function resetFilters(): void {
 }
 
 /**
- * 这张结果卡是不是已经记过了。
+ * 结果卡上的两个动作：启用 / 停用、收藏。
  *
- * **只认菜品，不认餐段**。早先的判据是「菜品 + 餐段」两个都对上才算已记录，
- * 于是记到午餐之后点一下「晚餐」，按钮又变回可点，再点一次就多写一条 ——
- * 记录页里出现同一道菜的同一天两条记录。用户看到的正是这个：换成晚餐，
- * 「就吃这个」又能按了。
+ * **逻辑不在这儿** —— 写库和 toast 文案统一在 `composables/useDishActions.ts`，
+ * 控件统一在 `components/DishActions.vue`。这一页只做一件它才知道的事：
+ * 把新对象回填到**两个**地方。
  *
- * 语义上也不该允许：一次转动是「这一顿吃什么」的一个决定，记完就定了，
- * 想改餐段就是同一件事没决定好，不该顺手再记一条。真要分开记两餐，
- * 重新转一次即可（那是另一次决定）。
+ * 为什么必须回填：`wheelDishes` 存的是**开转那一刻的菜品快照**，
+ * 而 toggle 会写库并重新 load 一遍 dishes —— 快照不会跟着变，
+ * 星标和开关就会点了没反应。所以按 id 取回最新对象，
+ * 同时更新 `resultDish`（卡片上显示的那份）和 `wheelDishes`（盘面那一格），
+ * 三处读到的才是同一个状态。
+ *
+ * 收藏**只能收藏不能取消**（与食材页推荐卡同一套规则）：转盘是「今天吃哪道」
+ * 的一次决定，抽到一道没收过的顺手收下很自然；在这里取消就成了
+ * 「刚收下又反悔」，多半是误触。取消归菜谱页 —— 那里一屏能看到全部收藏。
+ *
+ * 停用不关掉当前这张卡：用户可能只是想让下次别再抽到它，这顿还是想吃。
  */
-const alreadyLogged = computed(
-  () => loggedDishId.value !== '' && loggedDishId.value === resultDish.value?.id,
-)
-
-/**
- * 结果卡上的收藏。
- *
- * 注意不能在卡片上直接读 `resultDish.isFavorite` 然后 toggle 就完事：
- * `wheelDishes` 里存的是**转盘开转那一刻的菜品快照**，而 toggleFavorite
- * 会写库并重新 load 一遍 dishes —— 快照不会跟着变，星标就会点了没反应。
- * 所以收藏完按 id 从 store 里取回最新对象，回填到 resultDish 和盘面那一格，
- * 这样卡片、盘面、菜谱页读的是同一份状态。
- */
-async function toggleFavorite(): Promise<void> {
-  const dish = resultDish.value
-  if (!dish) return
-  await dishStore.toggleFavorite(dish.id)
-  const fresh = dishStore.dishes.find((d) => d.id === dish.id)
-  if (fresh) {
-    resultDish.value = fresh
-    const i = wheelDishes.value.findIndex((d) => d.id === dish.id)
-    if (i >= 0) wheelDishes.value[i] = fresh
-  }
-}
-
-/** 主按钮文案：记完之后直接说记到了哪一餐，比只写「已记录」信息量大。 */
-const eatLabel = computed(() => {
-  if (!alreadyLogged.value) return '就吃这个'
-  return loggedMeal.value ? `已记到${MEAL_LABELS[loggedMeal.value]}` : '已记录'
-})
-
-async function eatThis(): Promise<void> {
-  const dish = resultDish.value
-  if (!dish || logging.value) return
-  if (alreadyLogged.value) {
-    ui.showToast('这道菜已经记过了，去记录页看看')
-    return
-  }
-  logging.value = true
-  try {
-    await logStore.add({ dishName: dish.name, mealTime: chosenMeal.value, source: 'wheel' })
-    loggedDishId.value = dish.id
-    loggedMeal.value = chosenMeal.value
-    ui.showToast(`已记录到${MEAL_LABELS[chosenMeal.value]}`)
-  } catch {
-    ui.showToast('记录失败，请重试')
-  } finally {
-    logging.value = false
-  }
+function onDishChanged(fresh: Dish): void {
+  resultDish.value = fresh
+  const i = wheelDishes.value.findIndex((d) => d.id === fresh.id)
+  if (i >= 0) wheelDishes.value[i] = fresh
 }
 
 /**
@@ -395,68 +314,57 @@ onBeforeUnmount(() => {
         <div v-if="resultDish" class="result-mask" @click.self="closeResult">
           <section class="card result" role="dialog" aria-modal="true">
             <button type="button" class="result__close" aria-label="关闭" @click="closeResult">✕</button>
-            <div class="result__head">
-              <span class="result__emoji">{{ dishIcon(resultDish.name, resultDish.ingredientTags) }}</span>
-              <div class="result__intro">
-                <h2 class="result__name">{{ resultDish.name }}</h2>
-                <p class="result__tags">
-                  <span
-                    v-for="tag in [...resultDish.flavorTags, ...resultDish.categoryTags]"
-                    :key="tag"
-                    class="tag"
-                    :class="candyClass(tag)"
-                    >{{ tag }}</span
-                  >
-                </p>
-              </div>
-            </div>
-            <p class="result__label">记到哪一餐？</p>
-            <div class="chips result__meals">
-              <button
-                v-for="meal in resultMealTimes"
-                :key="meal"
-                type="button"
-                class="chip"
-                :class="{ 'chip--active': chosenMeal === meal }"
-                :disabled="alreadyLogged"
-                @click="chosenMeal = meal"
-              >
-                {{ MEAL_LABELS[meal] }}
-              </button>
-            </div>
-            <p v-if="mealHint" class="result__hint">{{ mealHint }}</p>
+            <!--
+              结果卡套用食材页「最佳匹配」那套深色配色。
+              两个页面在回答同一个问题（今天吃哪道），结果卡却是全站唯一
+              一张纯浅粉的浮层，看起来像另一套设计。深色在这里也更合适：
+              它是浮在转盘之上的「揭晓」，需要比底下的转盘重一档。
 
-            <div class="result__actions">
-              <button
-                type="button"
-                class="btn btn--primary"
-                style="flex: 1"
-                :class="{ 'btn--done': alreadyLogged }"
-                :disabled="logging"
-                @click="eatThis"
-              >
-                {{ eatLabel }}
-              </button>
-              <button type="button" class="btn btn--ghost" @click="viewRecipe">看做法</button>
+              标签顺序跟着统一成 分类 → 口味，和菜谱卡、推荐卡一致。
+            -->
+            <DishCard
+              class="result__card"
+              flat
+              featured
+              :name="resultDish.name"
+              :icon="dishIcon(resultDish.name, resultDish.ingredientTags)"
+              :category-tags="resultDish.categoryTags"
+              :flavor-tags="resultDish.flavorTags"
+            >
               <!--
-                收藏放在这一行，而不是刚才的右上角。
-                右上角已经有「关闭」了 —— 两颗 34px 的圆按钮挤在同一个角，
-                图标又都是白底圆，用户第一眼分不清哪个是关、哪个是收藏。
-                这里和两个动作按钮并排，位置稳定、也不会和关闭抢地方。
-              -->
-              <button
-                type="button"
-                class="result__fav favbtn"
-                :class="{ 'favbtn--on': resultDish.isFavorite }"
-                :aria-label="resultDish.isFavorite ? '取消收藏' : '收藏'"
-                :aria-pressed="resultDish.isFavorite"
-                @click="toggleFavorite"
-              >
-                <FavoriteStar :on="resultDish.isFavorite" />
-              </button>
-            </div>
+                「记到哪一餐？」「就吃这个」这一整块 1.9.5 删掉了。
 
-            <button type="button" class="result__again" @click="closeResult">不是这道，回转盘再转</button>
+                用户的原话：「卡片做记录的功能也可以删了」。它原本是
+                「记下这一顿吃了什么」的入口，但饮食记录这个功能整体下掉了 ——
+                没有记录页可看，记下来的东西无处可去。留着按钮只会让人点一次、
+                弹一句「已记录」，然后发现根本找不到记录在哪。
+
+                现在结果卡只回答「今天吃哪道」：想吃就看做法，不想再抽到就停用，
+                觉得好就收藏。三个动作都在这一页里闭环，不需要跳去处。
+              -->
+              <div class="result__actions">
+                <button type="button" class="btn btn--primary" style="flex: 1" @click="viewRecipe">
+                  看做法
+                </button>
+                <!--
+                  启用 / 停用 + 收藏都放这一行（1.9.4）。
+
+                  抽到「双皮奶」但今天不想吃甜的时候，用户此刻的念头往往是
+                  「这道别再来烦我」，而这正是停用能做的事 —— 之前必须
+                  先记住是哪一页、退出去找，念头早凉了。
+
+                  收藏原先单独写在这儿，和菜谱卡上那颗是同一样东西的两份实现。
+                  现在统一成 `DishActions`：同一个「启用 ｜ 停用 + 星星」的组合
+                  只有一套代码，传 `flat` 换成深色卡的配色。
+
+                  顺序是「看做法（主）→ 启用 / 收藏（管理）」：
+                  管理性质的控件排最后，不和主动作抢注意力。
+                -->
+                <DishActions flat :dish="resultDish" @toggled="onDishChanged" @favorited="onDishChanged" />
+              </div>
+
+              <button type="button" class="result__again" @click="closeResult">不是这道，回转盘再转</button>
+            </DishCard>
           </section>
         </div>
       </Transition>
@@ -715,29 +623,51 @@ onBeforeUnmount(() => {
   background: rgba(58, 47, 51, 0.34);
 }
 
+/*
+ * 结果卡用「最佳匹配」那套深色。
+ *
+ * 它和食材页的最佳匹配卡是同一件事：全站唯一一块深色，就是「现在这道」。
+ * 浅粉底上再叠浅粉描边，浮在转盘上会糊成一片，反而看不出哪张是结果。
+ * 深色 + 大阴影把它从底下的转盘里拎起来，一打开就知道「揭晓了」。
+ *
+ * ## 尺寸（1.9.5 放大过一轮）
+ *
+ * 用户说「转盘结果卡太小了」。原来 max-width 340px、内边距 20/18/14，
+ * 在 390px 屏上左右各留 25px 空 —— 而它底下那个转盘占满 358px，
+ * 结果卡比自己的背景还窄，看着像缩在中间的一张小纸条。
+ *
+ * 现在放到 358px（和转盘同宽，左右各留 16px 呼吸），内边距加到 26/22/18：
+ *   - 菜名从 16px 提到 20px（`.result__card` 里改，见下）；
+ *   - 图标底托 42 → 52px；
+ *   - 主按钮高度 44 → 48px。
+ * 放大之后整卡约 300px 高，仍然远小于视口（844px），不会顶到屏幕边。
+ */
 .result {
   position: relative;
   width: 100%;
-  max-width: 340px;
+  max-width: 358px;
   margin: 0;
-  padding: 22px 20px 16px;
-  /* 结果卡是「被抽中」的那张，用一圈树莓描边把它从普通卡片里区分出来 */
-  border: 1.5px solid rgba(249, 185, 200, 0.85);
-  box-shadow: 0 10px 34px rgba(201, 62, 96, 0.22);
+  padding: 26px 22px 18px;
+  border-radius: 22px;
+  background: linear-gradient(140deg, #3a2f33 0%, #4a3a3f 100%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #fff;
+  box-shadow: 0 18px 48px rgba(38, 26, 30, 0.5);
 }
 
 .result__close {
   position: absolute;
   top: 10px;
   right: 10px;
+  z-index: 2;
   width: 30px;
   height: 30px;
   display: grid;
   place-items: center;
   border: none;
   border-radius: 50%;
-  background: var(--fill);
-  color: var(--muted);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffe3ea;
   font-size: 14px;
   cursor: pointer;
 }
@@ -749,9 +679,11 @@ onBeforeUnmount(() => {
   padding: 8px;
   border: none;
   background: transparent;
-  color: var(--muted);
+  /* 深色底上用浅字：--muted 在这里读不出来 */
+  color: #ecd9dd;
   font-size: 13px;
   cursor: pointer;
+  opacity: 0.85;
 }
 
 .result-enter-active,
@@ -774,76 +706,102 @@ onBeforeUnmount(() => {
   transform: scale(0.94) translateY(8px);
 }
 
-.result__head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  /* 右上角压着一个关闭按钮（绝对定位），标题行要给标题让出这条缝 */
+/*
+ * 卡头由 <DishCard> 负责（图标底托、菜名、分类→口味的标签行）。
+ * 这一页只补两件事：
+ *   1. 右上角压着关闭按钮，标题行要让出这条缝；
+ *   2. 深色底上的星要换成半透明白底 —— 粉色圆底在深墨上会糊成一团。
+ */
+.result__card :deep(.dishcard__head) {
   padding-right: 30px;
 }
 
 /*
- * 文字区吃掉剩余宽度并允许收缩 —— 菜名长了要能换行，
- * 而不是把右边那颗收藏星挤出卡片（flex 子项默认 min-width:auto 会顶住）。
+ * 结果卡里的「菜名 + 标签 + 图标」整体放大一档（1.9.5）。
+ *
+ * 这三条只在转盘结果卡上生效，**不动 DishCard 本身** ——
+ * 菜谱页和食材页的卡片是列表里的密集信息，跟着放大整页会变得很松。
+ * 这里放大是因为结果卡是「一屏只有这一道」的场合：它就是主角，
+ * 字大一点才配得上刚转出来的仪式感。
  */
-.result__intro {
-  flex: 1;
-  min-width: 0;
+.result__card :deep(.dishcard__name) {
+  font-size: 21px;
+  font-weight: 800;
 }
 
-/* 收藏星：和「就吃这个 / 看做法」同一行，本身是个圆，不需要拉伸 */
+.result__card :deep(.dishcard__emoji) {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  font-size: 28px;
+}
+
+.result__card :deep(.dishcard__tags) {
+  margin-top: 8px;
+  gap: 5px;
+}
+
+.result__card :deep(.tag) {
+  font-size: 12px;
+  padding: 3px 9px;
+}
+
 .result__fav {
   align-self: stretch;
   height: auto;
   min-height: 40px;
   width: 44px;
   border-radius: 12px;
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--candy-peach);
 }
 
-.result__emoji {
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, var(--candy-berry) 0%, var(--candy-peach) 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-  font-weight: 700;
-  flex-shrink: 0;
+.result__fav.favbtn--on {
+  border-color: transparent;
+  background: linear-gradient(135deg, #ff9db4, var(--primary));
+  color: #fff;
 }
 
-.result__name {
-  font-size: 19px;
-  font-weight: 800;
-}
-
-.result__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
-}
-
+/* 深色底上不能再用 --muted，它在 #3a2f33 上只有 2.6:1。
+   #ecd9dd 是同一族的浅色，对深墨底 7.9:1。
+   保留给这一段的标签类文字（若后续再加说明行）。 */
 .result__label {
   font-size: 13px;
-  color: var(--muted);
+  color: #ecd9dd;
   font-weight: 600;
   margin: 14px 0 8px;
 }
 
-.result__hint {
-  font-size: 12px;
-  color: var(--primary-dark);
-  background: var(--primary-soft);
-  border-radius: 10px;
-  padding: 8px 10px;
-  margin-top: 10px;
-}
-
+/*
+ * 动作行：左边「看做法」占满剩余宽度，右边一列「★ / 启停」。
+ *
+ * 用户的要求是「收藏按钮上移一部分，启用按钮做到收藏下面」，
+ * 以及后来的「启停按钮也做成和收藏按钮一样大小的圆形，统一一下」。
+ * 这两条都落在 `DishActions` 里（全站一套），这里只负责摆放整组：
+ * 它宽度固定 34px，剩下的全给主按钮。
+ *
+ * 早先这里三个东西横排（看做法 + 开关 + 星），量到整组吃掉 126px，
+ * 主按钮被压到 75px、文字折成两行。竖排之后主按钮能吃到 238px 以上。
+ */
 .result__actions {
   display: flex;
   gap: 10px;
-  margin-top: 16px;
+  margin-top: 18px;
+  align-items: center;
+}
+
+/*
+ * 主按钮：吃掉整行剩下的宽度，48px 高。
+ * 48px 是拇指最容易命中的高度（iOS HIG 建议 44 以上），
+ * 放在弹窗里也撑得住「这是主动作」的分量。
+ */
+.result__actions .btn--primary {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  font-size: 16px;
+  font-weight: 700;
+  border-radius: 13px;
 }
 </style>

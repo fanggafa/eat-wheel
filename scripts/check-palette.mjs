@@ -33,6 +33,14 @@ const pairs = [
   ['--candy-taro-ink', '#5f4b93', '--candy-taro', '#dcd0f5', 4.5, '转盘·香芋'],
   // 状态色
   ['--danger', '#c0392f', '--card', '#ffffff', 4.5, '删除/危险文字'],
+  // 启用 ｜ 停用 两段式开关（1.9.4）
+  //
+  // 这两条是返工换来的。第一版选中段用 --candy-berry (#f9b9c8) + 白字，
+  // 看着「干净」，实际只有 1.64:1 —— 浅底白字方向反了，用户说「颜色太淡了」。
+  // 未选中段用 --muted 压在 #ede1e5 上也才 3.95:1。
+  // 现在：选中 = --primary 实心，未选中 = --ink-soft，两条都过线。
+  ['#fff', '#ffffff', '--primary', '#c93e60', 4.5, '启用段白字在实心主色上'],
+  ['--ink-soft', '#5c4b52', '--seg-fill', '#ede1e5', 4.5, '停用段灰字在开关底上'],
 ]
 
 function luminance(hex) {

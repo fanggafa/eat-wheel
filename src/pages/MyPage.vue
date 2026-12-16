@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { useDishStore, useLogStore } from '@/stores'
+import { useDishStore } from '@/stores'
 
 const dishStore = useDishStore()
-const logStore = useLogStore()
 
 // 构建期常量，见 vite.config.ts 的 define 与 src/env.d.ts 的声明。
 const version = __APP_VERSION__
@@ -18,13 +17,8 @@ const greeting = computed(() => {
 })
 
 onMounted(async () => {
-  // loadToday 单独要一份：统计格下面的「今天 N 笔」读的是 todayLogs，
-  // 而 loadAll 只填 allLogs —— 少调一个，那句话就永远是「今天还没记」。
-  await Promise.all([dishStore.load(), logStore.loadAll(), logStore.loadToday()])
+  await dishStore.load()
 })
-
-/* 今天记了几笔：统计格下面那句「今天 2 笔」用的是这个。 */
-const todayLogCount = computed(() => logStore.todayLogs.length)
 
 /* 最近收藏的那道菜；一个都没收时说一句怎么办，而不是留一片空白。 */
 const latestFavorite = computed(() => {
@@ -33,8 +27,23 @@ const latestFavorite = computed(() => {
   return list.length === 1 ? list[0].name : `最近：${list[0].name}`
 })
 
-/* 候选池里被停用的数量：它解释了「518 道」和「能转的 518 道」为什么会不一样。 */
+/* 候选池里被停用的数量：它解释了「全部」和「能转的」为什么会不一样。 */
 const disabledCount = computed(() => dishStore.dishes.length - dishStore.enabledDishes.length)
+
+/*
+ * 收藏占比，用来给收藏卡配一条进度条。
+ *
+ * 只在有菜的时候算（分母不会是 0）；四舍五入到整数，
+ * 99.6% 显示成 100% 没有意义，所以夹在 1~100 之间 —— 收藏了至少一道时
+ * 不该出现「0%」这种看起来像没生效的数字。
+ */
+const favoriteRatio = computed(() => {
+  const total = dishStore.dishes.length
+  if (!total) return 0
+  const pct = Math.round((dishStore.favorites.length / total) * 100)
+  if (!dishStore.favorites.length) return 0
+  return Math.min(100, Math.max(1, pct))
+})
 </script>
 
 <template>
@@ -45,41 +54,50 @@ const disabledCount = computed(() => dishStore.dishes.length - dishStore.enabled
     </header>
 
     <!--
-      三格数字往上数的是「我用这个 App 干了多少事」：记了几笔、收了几个菜谱、
-      池子里还有多少道能转。早先它们只是三个静态数字，看完没有任何下一步 ——
-      用户的原话是「作用是啥，要么多显示点，要么去掉，能跳转也行」。
-      所以每格都变成通往对应页面的入口，并在数字下面补一句当前状态：
-      记录格说「今天记了几笔」，收藏格说「最近收了哪道」，候选格说「停用了多少」。
+      统计卡：1.9.5 从三格改成两格。
+
+      原来第一格是「饮食记录」，跳 /logs。记录功能整体下架之后
+      （用户的原话：「记录页没啥用，删掉」），这一格没有去处也没有数据，
+      留着就是一个永远显示 0 的死格子。剩下两格如果继续用 `repeat(3, 1fr)`，
+      右边会空出一条 —— 所以改成两列，并把卡片做厚一点。
+
+      「厚」体现在三处，都是为了回答「这个数字跟我什么关系」：
+        1. 数字放大到 26px，成为视觉主角；
+        2. 每个数字配一个图标，扫一眼就知道是什么；
+        3. 第三行给**当前状态**而不是重复标签 —— 收藏卡说最近收了哪道，
+           候选卡说有几道被停用了。早先用户的原话是
+           「作用是啥，要么多显示点，要么去掉，能跳转也行」。
+      收藏卡还多一条细进度条：N 个收藏在 M 道菜里占多少，比单纯一个数字有信息量。
     -->
     <section class="stats">
-      <router-link to="/logs" class="stat card">
-        <span class="stat__num">{{ logStore.allLogs.length }}</span>
-        <span class="stat__label">饮食记录</span>
-        <span class="stat__hint">{{ todayLogCount ? `今天 ${todayLogCount} 笔` : '今天还没记' }}</span>
-      </router-link>
       <router-link to="/recipes" class="stat card">
+        <span class="stat__icon" aria-hidden="true">★</span>
         <span class="stat__num">{{ dishStore.favorites.length }}</span>
         <span class="stat__label">收藏菜谱</span>
         <span class="stat__hint">{{ latestFavorite }}</span>
+        <span class="stat__foot">
+          <span class="stat__bar">
+            <span class="stat__bar-fill" :style="{ width: favoriteRatio + '%' }" />
+          </span>
+        </span>
       </router-link>
-      <router-link to="/pool" class="stat card">
+
+      <router-link to="/recipes" class="stat card">
+        <span class="stat__icon" aria-hidden="true">◎</span>
         <span class="stat__num">{{ dishStore.enabledDishes.length }}</span>
-        <span class="stat__label">候选菜品</span>
+        <span class="stat__label">能转的菜</span>
         <span class="stat__hint">{{ disabledCount ? `停用 ${disabledCount} 道` : '全部启用中' }}</span>
+        <span class="stat__foot">
+          <span class="stat__sub">共 {{ dishStore.dishes.length }} 道</span>
+        </span>
       </router-link>
     </section>
 
-    <!--
-      候选池入口只保留「设置」里那一个。
-      这里曾经也有一行「候选池管理」，和设置页里那行指向同一个 /pool ——
-      用户看到两个入口，还得猜是不是两个东西。既然功能完全一样，就只留一处。
-      设置页是「所有开关和配置」的家，候选池是配置，归它。
-    -->
     <section class="menu card">
       <router-link to="/settings" class="menu__row">
         <span class="menu__icon">⚙️</span>
         <span class="menu__label">设置</span>
-        <span class="menu__hint">安装 · 候选池 · 数据</span>
+        <span class="menu__hint">安装 · 数据 · 关于</span>
         <span class="menu__arrow">›</span>
       </router-link>
     </section>
@@ -120,18 +138,26 @@ const disabledCount = computed(() => dishStore.dishes.length - dishStore.enabled
   line-height: 1.6;
 }
 
+/*
+ * 两列等宽。用 1fr 1fr 而不是 auto-fit minmax：卡片数量是固定的两个，
+ * 不需要响应式回退 —— 窄屏上两列仍然放得下（每列约 168px @390px）。
+ */
 .stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
   margin-bottom: 14px;
 }
 
 .stat {
-  display: block;
-  padding: 14px 8px 12px;
-  text-align: center;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 14px 14px 12px;
+  text-align: left;
   color: inherit;
+  overflow: hidden;
   transition: transform 0.14s ease, box-shadow 0.14s ease;
 }
 
@@ -139,45 +165,100 @@ const disabledCount = computed(() => dishStore.dishes.length - dishStore.enabled
   transform: scale(0.97);
 }
 
-/* 三张统计卡各取一种糖果色，一眼分得开，又不会像三张彩色海报 */
+/* 两张卡各取一种糖果色，一眼分得开，又不会像两张彩色海报 */
 .stat:nth-child(1) {
-  background: linear-gradient(150deg, #fff5f7 0%, #ffffff 70%);
+  background: linear-gradient(150deg, #fff5f7 0%, #ffffff 72%);
 }
 
 .stat:nth-child(2) {
-  background: linear-gradient(150deg, #fff8ee 0%, #ffffff 70%);
+  background: linear-gradient(150deg, #f2fbf6 0%, #ffffff 72%);
 }
 
-.stat:nth-child(3) {
-  background: linear-gradient(150deg, #f2fbf6 0%, #ffffff 70%);
+/* 右上角的淡图标：只做「这是哪一类」的提示，不抢数字的注意力 */
+.stat__icon {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  font-size: 15px;
+  color: var(--primary);
+  opacity: 0.28;
+  line-height: 1;
 }
 
 .stat__num {
-  display: block;
-  font-size: 22px;
+  font-size: 26px;
   font-weight: 800;
+  line-height: 1.1;
   color: var(--primary-dark);
+  letter-spacing: -0.5px;
 }
 
 .stat__label {
-  display: block;
-  font-size: 12px;
-  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
   margin-top: 2px;
 }
 
 /*
- * 每格第三行：当前状态。
- * 11px 的行高很矮，所以只放结论（「今天 2 笔」「最近：番茄炒蛋」），
- * 长句会挤成两行把三张卡撑得不齐 —— overflow 时省略号收尾。
+ * 第三行：当前状态。
+ * 高 15px（10.5px 字 + 行高），两列宽度有限，长名字靠省略号收尾，
+ * 不能换行 —— 一换行两张卡就不等高，下边缘参差。
  */
 .stat__hint {
   display: block;
-  font-size: 10px;
+  width: 100%;
+  font-size: 10.5px;
+  line-height: 15px;
+  height: 15px;
   color: var(--primary);
-  margin-top: 5px;
-  padding-top: 5px;
-  border-top: 1px dashed rgba(201, 62, 96, 0.16);
+  margin-top: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/*
+ * 卡片最底部那一行（进度条 / 「共 N 道」），固定 15px 高。
+ *
+ * 这一层单独存在是为了让两张卡**底部齐平**：收藏卡放进度条，候选卡放字数，
+ * 两者高度相同。早先我把候选卡的字用 `margin-top: -7px` 硬顶上去追进度条，
+ * 结果是「全部启用中」和「共 542 道」两行叠在一起糊成一团（实测截图可见）。
+ * 现在各占一层 15px，不再靠负边距对齐。
+ */
+.stat__foot {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 15px;
+  margin-top: 6px;
+}
+
+/* 收藏卡专属：占全部菜的比重。3px 的细条，竖直居中对齐 .stat__foot */
+.stat__bar {
+  display: block;
+  width: 100%;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(201, 62, 96, 0.12);
+  overflow: hidden;
+}
+
+.stat__bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #f7a8bd, var(--primary));
+  transition: width 0.3s ease;
+}
+
+/* 候选卡专属：与进度条同层同高的「共 N 道」说明 */
+.stat__sub {
+  display: block;
+  width: 100%;
+  font-size: 10.5px;
+  line-height: 15px;
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

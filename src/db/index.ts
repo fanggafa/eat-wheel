@@ -1,29 +1,26 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { Dish, MealLog } from '@/types'
+import type { Dish } from '@/types'
 import { buildPresetDishes, SEED_VERSION } from './seed'
 
 /**
- * 库结构 v2：只剩 dishes / mealLogs 两张表。
+ * 库结构 v3：只剩 dishes 一张表。
  *
- * v1 里 dishes（候选池）与 recipes（菜谱）是两张表，靠菜名隐式配对，
- * 于是同一道菜有两份记录、两个 id，改个菜名就断链 —— 用户看到的就是
- * 「候选池的菜没有菜谱」「收藏了才对得上」。做法并入 Dish 之后，
- * recipes 表没有存在的必要，v2 升级时直接丢弃。
+ * v2 里还有一张 mealLogs（饮食记录）。1.9.5 把整条「记录」链路删了 ——
+ * 记录页、记一笔、结果卡上的「就吃这个」、设置页的清空记录，全都去掉了。
+ * 表留着没有读者，只会在每次升级时白跑一遍，所以 v3 直接丢弃。
+ *
+ * v1 的 recipes 表在 v2 就删过了，理由同理：做法并入 Dish 之后，
+ * 同一道菜不该有两份记录、两个 id。
  */
 interface EatWheelDB extends DBSchema {
   dishes: {
     key: string
     value: Dish
   }
-  mealLogs: {
-    key: string
-    value: MealLog
-    indexes: { 'by-dateKey': string; 'by-loggedAt': number }
-  }
 }
 
 const DB_NAME = 'what-to-eat-db'
-const DB_VERSION = 2
+const DB_VERSION = 3
 const SEED_KEY = 'what-to-eat-seed-version'
 
 let dbPromise: Promise<IDBPDatabase<EatWheelDB>> | null = null
@@ -34,18 +31,33 @@ export function getDB(): Promise<IDBPDatabase<EatWheelDB>> {
       upgrade(db, oldVersion) {
         // v1 → v2：菜谱并入菜品，旧的 recipes 表不再需要
         if (oldVersion < 2) {
-          const stale = db as unknown as { objectStoreNames: DOMStringList; deleteObjectStore: (n: string) => void }
+          const stale = db as unknown as {
+            objectStoreNames: DOMStringList
+            deleteObjectStore: (n: string) => void
+          }
           if (stale.objectStoreNames.contains('recipes')) {
             stale.deleteObjectStore('recipes')
           }
         }
+        /*
+         * v2 → v3：饮食记录功能整体删除，mealLogs 表一起丢掉。
+         *
+         * 注意这里必须真的 `deleteObjectStore`，不能只是「不再读写」：
+         * 留着这张表，老用户设备上的记录数据会一直躺在 IndexedDB 里占空间、
+         * 且永远不会被清理 —— 用户以为删掉的东西其实还在盘上。
+         * `deleteObjectStore` 在 upgrade 事务里是同步的，不用 await。
+         */
+        if (oldVersion < 3) {
+          const stale = db as unknown as {
+            objectStoreNames: DOMStringList
+            deleteObjectStore: (n: string) => void
+          }
+          if (stale.objectStoreNames.contains('mealLogs')) {
+            stale.deleteObjectStore('mealLogs')
+          }
+        }
         if (!db.objectStoreNames.contains('dishes')) {
           db.createObjectStore('dishes', { keyPath: 'id' })
-        }
-        if (!db.objectStoreNames.contains('mealLogs')) {
-          const logs = db.createObjectStore('mealLogs', { keyPath: 'id' })
-          logs.createIndex('by-dateKey', 'dateKey')
-          logs.createIndex('by-loggedAt', 'loggedAt')
         }
       },
     })
@@ -54,7 +66,7 @@ export function getDB(): Promise<IDBPDatabase<EatWheelDB>> {
 }
 
 /**
- * 种子刷新：只动预设菜品，保留用户改过的开关与收藏，不碰自建菜品与日志。
+ * 种子刷新：只动预设菜品，保留用户改过的开关与收藏，不碰自建菜品。
  *
  * 用户自己收藏过的预设菜（isFavorite 为 true）要保住 —— 重新灌种子
  * 不能把「我收藏的白灼虾」变回没收藏。
@@ -122,31 +134,4 @@ export async function deleteDish(id: string): Promise<void> {
   if (!dish) return
   if (dish.isPreset) throw new Error('预设菜品不可删除')
   await db.delete('dishes', id)
-}
-
-// —— mealLogs ——
-export async function getAllLogs(): Promise<MealLog[]> {
-  const db = await getDB()
-  return db.getAll('mealLogs')
-}
-
-export async function getLogsByDate(key: string): Promise<MealLog[]> {
-  const db = await getDB()
-  return db.getAllFromIndex('mealLogs', 'by-dateKey', key)
-}
-
-export async function putLog(log: MealLog): Promise<void> {
-  const db = await getDB()
-  await db.put('mealLogs', log)
-}
-
-export async function deleteLog(id: string): Promise<void> {
-  const db = await getDB()
-  await db.delete('mealLogs', id)
-}
-
-/** 清空全部饮食记录。只动 mealLogs，菜品不受影响。 */
-export async function clearLogs(): Promise<void> {
-  const db = await getDB()
-  await db.clear('mealLogs')
 }

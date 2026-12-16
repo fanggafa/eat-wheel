@@ -1,8 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { Dish, DishFilterParams, MealLog, MealTime } from '@/types'
+import type { Dish, DishFilterParams, MealTime } from '@/types'
 import * as db from '@/db'
-import { dateKey, uid } from '@/utils/common'
 
 export const useDishStore = defineStore('dishes', () => {
   const dishes = ref<Dish[]>([])
@@ -105,69 +104,6 @@ export const useDishStore = defineStore('dishes', () => {
     byName,
     remove,
   }
-})
-
-export const useLogStore = defineStore('logs', () => {
-  const todayLogs = ref<MealLog[]>([])
-  const allLogs = ref<MealLog[]>([])
-  const today = ref(dateKey())
-  const loadedAll = ref(false)
-
-  const byLoggedAtDesc = (a: MealLog, b: MealLog) => b.loggedAt - a.loggedAt
-
-  async function loadToday(): Promise<void> {
-    today.value = dateKey()
-    todayLogs.value = (await db.getLogsByDate(today.value)).sort(byLoggedAtDesc)
-  }
-
-  async function loadAll(): Promise<void> {
-    allLogs.value = (await db.getAllLogs()).sort(byLoggedAtDesc)
-    loadedAll.value = true
-  }
-
-  async function add(input: {
-    dishName: string
-    mealTime: MealTime
-    source: 'wheel' | 'manual'
-    loggedAt?: number
-    dateKey?: string
-  }): Promise<MealLog> {
-    const loggedAt = input.loggedAt ?? Date.now()
-    const log: MealLog = {
-      id: uid('log-'),
-      dishName: input.dishName,
-      mealTime: input.mealTime,
-      imageBlob: null,
-      source: input.source,
-      loggedAt,
-      dateKey: input.dateKey ?? dateKey(new Date(loggedAt)),
-    }
-    await db.putLog(log)
-    await loadToday()
-    await loadAll()
-    return log
-  }
-
-  async function update(log: MealLog): Promise<void> {
-    // 同 dish：调用方可能传进来的是响应式记录，Proxy 没法结构化克隆
-    await db.putLog(JSON.parse(JSON.stringify(log)) as MealLog)
-    await loadToday()
-    await loadAll()
-  }
-
-  async function remove(id: string): Promise<void> {
-    await db.deleteLog(id)
-    await loadToday()
-    await loadAll()
-  }
-
-  async function clearAll(): Promise<void> {
-    await db.clearLogs()
-    await loadToday()
-    await loadAll()
-  }
-
-  return { todayLogs, allLogs, today, loadToday, loadAll, add, update, remove, clearAll }
 })
 
 export const useUiStore = defineStore('ui', () => {

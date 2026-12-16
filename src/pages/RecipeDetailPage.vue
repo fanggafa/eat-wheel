@@ -7,7 +7,7 @@ import { candyClass } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import TopBar from '@/components/TopBar.vue'
-import FavoriteStar from '@/components/FavoriteStar.vue'
+import DishActions from '@/components/DishActions.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -49,13 +49,14 @@ const mealLabels = computed(() => {
   return MEAL_ORDER.filter((m) => list.includes(m)).map((m) => MEAL_LABELS[m])
 })
 
-const isFavorite = computed(() => recipe.value?.isFavorite ?? false)
-
-async function toggleFavorite(): Promise<void> {
-  if (!recipe.value) return
-  const next = await dishStore.toggleFavorite(recipe.value.id)
-  ui.showToast(next ? '已收藏' : '已取消收藏')
-}
+/**
+ * 启用 / 收藏改完后的回填。
+ *
+ * `recipe` 是 computed，直接从 store 里取 —— store 换了对象它就跟着变，
+ * 所以这里真的什么都不用做。留着这个具名函数是为了让下一个人
+ * 不用再想一遍「改完状态要不要同步」。
+ */
+function onDishChanged(): void {}
 
 /**
  * 删除这道菜。
@@ -113,16 +114,27 @@ onMounted(() => {
           而收藏是个次要动作，占一整行只为了放一颗 34px 的星，很浪费高度。
           挪到角上之后卡片矮了一整行，读取顺序也回到「这是个什么菜」优先。
         -->
-        <button
-          type="button"
-          class="hero__fav favbtn"
-          :class="{ 'favbtn--on': isFavorite }"
-          :aria-label="isFavorite ? `取消收藏${recipe?.name ?? ''}` : `收藏${recipe?.name ?? ''}`"
-          :aria-pressed="isFavorite"
-          @click="toggleFavorite"
-        >
-          <FavoriteStar :on="isFavorite" :size="17" />
-        </button>
+        <!--
+          右上角一组动作：启用开关 + 收藏星，顺序固定在收藏左边。
+          收藏星原先单独钉在角上；候选池页删掉之后启用开关也要有地方放，
+          于是把角上改成一行 flex —— 用 right/top 定位整组，
+          而不是给两个控件各写一套定位（那样两者的中线永远对不齐）。
+        -->
+        <div class="hero__actions">
+          <!--
+            和菜谱卡、转盘结果卡同一套 `DishActions`。
+            这里开 `removable`：详情页是**取消收藏的正式入口** ——
+            一屏能看到这道菜的全部信息，误点也马上看得见状态变了。
+            列表卡上不开这个（点错一下就把攒的收藏清了）。
+          -->
+          <DishActions
+            :dish="recipe"
+            removable
+            :star-size="17"
+            @toggled="onDishChanged"
+            @favorited="onDishChanged"
+          />
+        </div>
 
         <span class="hero__emoji">{{ dishIcon(recipe.name, recipe.ingredientTags) }}</span>
         <h2 class="hero__name">{{ recipe.name }}</h2>
@@ -204,10 +216,31 @@ onMounted(() => {
  * 改成全局原件之后又留了一次「带文字的胶囊」，和另外两处还是不一样；
  * 现在三处都是同一颗圆星，靠 aria-label 承担文字说明。
  */
-.hero__fav {
+/*
+ * 右上角动作组：启用开关 + 收藏星。
+ *
+ * 整组定位，而不是给两个控件各写 position —— 两颗控件高度不同（24 / 34），
+ * 各定位的话中线永远差几个像素，看起来像没对齐。
+ */
+/*
+ * 右上角动作组：收藏星 + 启用开关，竖排（1.9.5 全站统一）。
+ *
+ * 整组定位，而不是给两个控件各写 position。
+ * 早先这里还写着 `display: flex; align-items: center`（横排）——
+ * 现在控件本身已经是竖列，外面再套一行只会让这一组宽 76px、压到标题上，
+ * 所以外面这层只负责定位，不再参与排布方向。
+ */
+.hero__actions {
   position: absolute;
   top: 12px;
   right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.hero__fav {
+  flex-shrink: 0;
 }
 
 .hero__emoji {

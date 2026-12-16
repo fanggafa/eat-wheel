@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDishStore, useUiStore } from '@/stores'
-import { DISH_MEAL_TIMES, FLAVOR_TAGS, MEAL_LABELS, type MealTime } from '@/types'
+import { CATEGORY_TAGS, DISH_MEAL_TIMES, FLAVOR_TAGS, MEAL_LABELS, type MealTime } from '@/types'
 import TopBar from '@/components/TopBar.vue'
 import { candyClass } from '@/utils/common'
 
@@ -27,6 +27,7 @@ const form = reactive({
   tips: '',
   ingredientsText: '',
   flavorTags: [] as string[],
+  categoryTags: [] as string[],
   mealTimes: [] as MealTime[],
 })
 const loaded = ref(false)
@@ -36,6 +37,19 @@ function toggleFlavor(tag: string): void {
   const idx = form.flavorTags.indexOf(tag)
   if (idx >= 0) form.flavorTags.splice(idx, 1)
   else form.flavorTags.push(tag)
+}
+
+/**
+ * 菜品分类也要能改。
+ *
+ * 卡片上现在会显示分类，编辑页却没有这一项 —— 用户看到分类不对，
+ * 点进编辑发现改不了，只能放弃。分类决定候选池怎么分组、菜谱页怎么筛，
+ * 它本来就是这道菜的一部分，不该只读。
+ */
+function toggleCategory(tag: string): void {
+  const idx = form.categoryTags.indexOf(tag)
+  if (idx >= 0) form.categoryTags.splice(idx, 1)
+  else form.categoryTags.push(tag)
 }
 
 function toggleMeal(meal: MealTime): void {
@@ -74,6 +88,7 @@ async function save(): Promise<void> {
       tips: form.tips.trim(),
       ingredientTags: ingredients,
       flavorTags: form.flavorTags.slice(),
+      categoryTags: form.categoryTags.slice(),
       mealTimes: DISH_MEAL_TIMES.filter((m) => form.mealTimes.includes(m)),
     })
     ui.showToast('已保存')
@@ -95,6 +110,7 @@ onMounted(async () => {
     form.tips = existing.tips ?? ''
     form.ingredientsText = existing.ingredientTags.join('、')
     form.flavorTags = existing.flavorTags.slice()
+    form.categoryTags = existing.categoryTags.slice()
     form.mealTimes = existing.mealTimes.filter((m): m is MealTime => DISH_MEAL_TIMES.includes(m))
   }
   loaded.value = true
@@ -134,6 +150,24 @@ onMounted(async () => {
             {{ tag }}
           </button>
         </div>
+      </div>
+
+      <div class="field">
+        <span class="field__label">菜品分类</span>
+        <div class="chips">
+          <button
+            v-for="tag in CATEGORY_TAGS"
+            :key="tag"
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': form.categoryTags.includes(tag) }"
+            :aria-pressed="form.categoryTags.includes(tag)"
+            @click="toggleCategory(tag)"
+          >
+            {{ tag }}
+          </button>
+        </div>
+        <p class="field__hint">决定它在候选池里归到哪一组，以及在菜谱页按分类筛选时的归属。</p>
       </div>
 
       <div class="field">

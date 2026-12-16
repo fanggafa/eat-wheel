@@ -52,7 +52,7 @@ bootstrap()
 
 ## 三、路由表
 
-hash 模式（`createWebHashHistory`），共 **11 条 + 1 条兜底**：
+hash 模式（`createWebHashHistory`），共 **7 条 + 1 条兜底**：
 
 | 路径 | 组件 | `meta.nav` | 说明 |
 |---|---|---|---|
@@ -61,16 +61,45 @@ hash 模式（`createWebHashHistory`），共 **11 条 + 1 条兜底**：
 | `/recipes` | `RecipesPage` | ✅ | 菜谱列表 |
 | `/recipes/:id/edit` | `RecipeEditPage` | — | 编辑 |
 | `/recipes/:id` | `RecipeDetailPage` | — | 详情 |
-| `/logs` | `LogsPage` | ✅ | 记录 |
-| `/logs/add` | `LogAddPage` | — | 独立新增页 |
-| `/logs/:id/edit` | `LogAddPage` | — | 独立编辑页 |
 | `/my` | `MyPage` | ✅ | 我的 |
-| `/pool` | `PoolPage` | — | 候选池（启停 / 收藏） |
-| `/settings` | `SettingsPage` | — | 设置（安装、数据、关于） |
+| `/settings` | `SettingsPage` | — | 设置（安装、关于） |
 | `/:pathMatch(.*)*` | → `/` | — | 兜底重定向 |
 
-`meta.nav === true` 的 5 条显示底部导航（对应 5 个 Tab）。
-`meta.fallback` 给子页指定「直接打开时返回哪」，目前 `/pool` 和 `/settings` 用到（都回 `/my`）。
+`meta.nav === true` 的 4 条显示底部导航（对应 4 个 Tab）。
+`meta.fallback` 给子页指定「直接打开时返回哪」，目前只有 `/settings` 用到（回 `/my`）。
+
+**`/logs`（饮食记录）整条链路已删除**（1.9.5）。用户的原话是「记录页没啥用，删掉；
+卡片做记录的功能也可以删了；清空饮食记录的也可以删了；然后优化下使用到记录的卡片界面，
+显得更合理好看」。这个页面当初只为显示「就吃这个」写进去的条目而存在；
+转盘侧不再记录之后它永远是空的，于是页面、卡片上的记录动作、设置页的清空行、
+`useLogStore`、`MealLog` 类型、`mealLogs` 对象存储一起删干净 ——
+留着表只会让旧用户的数据在磁盘上永远躺着一份没人读的副本。
+`src/utils/common.ts` 里 `dateKey` / `formatTime` / `formatDateLabel` / `formatDayLabel` /
+`formatMonthLabel` / `currentMealTime` / `parseMealTimes` / `uid` 全是记录专用，同步删除
+（删前用脚本核过引用数为 0）。
+
+**`/pool`（候选池管理）已删除**（1.9.3）。它列的就是这 542 道菜，和 `/recipes`
+是同一份数据、同一批菜名，两页重复到只差一个启用开关 —— 用户的原话是
+「我的菜谱和候选池管理有点重复了，把候选池管理删了吧，那个启用停用按钮改到我的菜谱，
+菜品页收藏按钮左边即可」。启用开关现在在菜谱卡和菜谱详情页上
+（`EnabledSwitch.vue`，位置固定在收藏星左边），停用仍然写 `Dish.isEnabled`，
+转盘抽取走 `enabledDishes`，语义没变只是换了入口。
+候选池页原来那个「已启用 N / 自建 N」的计数没有跟着一起消失，
+1.9.5 补在菜谱页的 `.resultbar__state` 上（「能转 541 道 · 停用 1 道」，
+全启用时写「542 道全部启用」），并且连同「已停用 N」这枚筛选开关一起给 ——
+只给数字的话，用户看到「停用 2 道」却没有任何办法在 542 道里找到那两道。
+
+**这个开关长什么样，改过两次**。1.9.3 搬过来时是个 40×24 的圆角滑块，**一个字都没写** ——
+用户截图圈着它说「菜品的按钮没提示不知道作用」：没碰过的人不知道它管什么
+（收藏？分享？删除？），也不知道现在是什么状态（得先记住「左=关」这个约定）。
+1.9.4 改成「启用 ｜ 停用」两段式：两个词一直可见，当前状态那段实心高亮。
+但两段式在 390px 的结果卡动作行里量出 **84px**（行宽 302px，占 42%），
+把主按钮挤到折行、整行从 42px 撑到 62px，用户的原话是「文字占位置太多，效果太差了」。
+于是 1.9.4 末收敛成**单按钮**：只写当前状态的两个字（「启用」/「停用」，50px），
+状态另由实心/空心状态点 + 背景色承载 —— 布尔控件说清一件事就够了，
+不需要把两个选项并排摆出来。语义仍是 `role="switch"` + `aria-checked`，
+`aria-label` 用状态式的「红烧肉 启用状态」——
+屏幕阅读器读「红烧肉 启用状态，开关，已选中」才对得上控件的实际含义。
 
 **为什么用 hash 模式**：GitHub Pages / 任意静态托管都不支持服务端 rewrite，
 history 模式刷新子路由必然 404。hash 模式配合 `base: './'`，部署到任何子路径都不用改配置。
@@ -80,12 +109,16 @@ history 模式刷新子路由必然 404。hash 模式配合 `base: './'`，部�
 
 ## 四、数据层
 
-### 4.1 DB schema（`what-to-eat-db`，version 2）
+### 4.1 DB schema（`what-to-eat-db`，version 3）
 
 | 表 | keyPath | 索引 | 用途 |
 |---|---|---|---|
 | `dishes` | `id` | — | 全部菜品（来自 catalog 的预设），做法、收藏都是它自己的字段 |
-| `mealLogs` | `id` | `by-dateKey`、`by-loggedAt` | 饮食记录 |
+
+**`mealLogs` 表在 1.9.5 删掉了**（version 2 → 3，升级回调里
+`deleteObjectStore('mealLogs')`）。记录页、「就吃这个」、设置页的「清空饮食记录」
+一起下架之后，这张表没有任何读写方 —— 留着它只会把用户磁盘上的老数据
+永远留在那儿：没有页面能看、也没有入口能清。
 
 **一道菜只有一行。** v1 时期 `dishes` 与 `recipes` 是两张表，靠 `dishName` 同名隐式关联，
 同一道菜存在两份记录、两个 id：
@@ -113,12 +146,12 @@ v1 → v2 升级时 `recipes` 表被 `deleteObjectStore` 丢弃，旧的同名�
 
 ### 4.2 唯一数据源：`catalog.ts`
 
-518 道菜全部在 `src/db/catalog.ts` 里，一行一道；详细做法（用量 / 小标题步骤 / 小贴士）单独在 `src/db/details.ts`，按菜名挂接、懒加载：
+542 道菜全部在 `src/db/catalog.ts` 里，一行一道；详细做法（用量 / 小标题步骤 / 小贴士）单独在 `src/db/details.ts`，按菜名挂接、懒加载：
 
 ```ts
 const ROWS: Row[] = [
   // 名, 餐段, 口味, 食材, 分类, 做法
-  ['番茄炒蛋', 'b/l/d', '鲜/酸甜', '番茄/鸡蛋', '家常菜/快手菜', '鸡蛋炒散盛出，番茄炒出汁后回锅翻炒'],
+  ['番茄炒蛋', 'b/l/d', '鲜/酸甜', '番茄/鸡蛋', '家常菜/减脂餐', '鸡蛋炒散盛出，番茄炒出汁后回锅翻炒'],
 ]
 ```
 
@@ -131,9 +164,9 @@ const ROWS: Row[] = [
 ### 4.2.1 详细做法：`details.ts` 为什么要单独一个文件
 
 `DETAILS` 按菜名挂接三段内容（`prep` 食材用量 / `steps` 带小标题的步骤 / `tips` 小贴士），
-当前覆盖**全部 518 道**，catalog 的简版做法只作兜底。
+当前覆盖**全部 542 道**，catalog 的简版做法只作兜底。
 
-拆开的原因只有一条：**首屏体积**。这段数据约 633 KB（518 道 × 约 250 字正文，共 3103 步），
+拆开的原因只有一条：**首屏体积**。这段数据约 633 KB（542 道 × 约 250 字正文，共 3103 步），
 拼进 `catalog.ts` 会让首屏 JS 从 364 KB 涨到近 1 MB，直接撞破 `check:dist` 的 400 KB 门禁。
 
 做法是 `db/index.ts` 在灌种子时**动态 import**：
@@ -151,7 +184,7 @@ Rollup 把它切成独立 chunk，只在播种那一次加载。Service Worker �
 
 ### 4.3 预设菜品种子：带版本号的幂等刷新
 
-`SEED_VERSION`（当前 **8**）+ localStorage key `what-to-eat-seed-version`。
+`SEED_VERSION`（当前 **12**）+ localStorage key `what-to-eat-seed-version`。
 
 三条必须保住的语义：
 
@@ -164,23 +197,48 @@ Rollup 把它切成独立 chunk，只在播种那一次加载。Service Worker �
 
 | 数据 | 数量 | 来源 |
 |---|---|---|
-| 菜品 | **518**（含全部预设菜） | `src/db/catalog.ts` 的 `ROWS` |
-| 详细做法 | **518**（全部菜品） | `src/db/details.ts` 的 `DETAILS` |
-| 食材 | **139**（6 大类 / 20 小分类） | `src/db/knowledge.ts` 的 `INGREDIENT_GROUPS` |
+| 菜品 | **542**（含全部预设菜） | `src/db/catalog.ts` 的 `ROWS` |
+| 详细做法 | **542**（全部菜品） | `src/db/details.ts` 的 `DETAILS` |
+| 食材 | **163**（6 大类 / 20 小分类） | `src/db/knowledge.ts` 的 `INGREDIENT_GROUPS` |
 
 `ROWS` 用紧凑元组存：`[菜名, 餐段码(b/l/d), 口味, 食材, 分类, 做法]`，多值用 `/` 分隔，
 启动时由 `buildPresetDishes()` 展开成 `Dish`。每道菜自带做法，所以不存在
 「菜品数」和「做法数」两个数字 —— 它们天然相等。
 
-## 五、状态层：3 个 Pinia store
+### 4.4.1 分类名最多 4 个字（界面反过来约束数据）
+
+这条规矩写死在 `src/db/knowledge.ts` 的 `CATEGORY_TITLE_MAX = 4`，
+由 `npm run check:data` 断言，超了直接构建失败。
+
+**为什么数据要给界面让路**：食材页左栏是固定宽度的一列
+（`.body { grid-template-columns: 112px 1fr }`）。固定宽度是为了切大类时整栏不伸缩 ——
+宽度要是跟着名字长短变，右边两列 chip 会跟着重排，用户的原话是
+「这框左右应该固定大小啊，不能字体长度不一样，就又大又小的」。
+
+而固定宽度就必须有个上限。112px 下条目可用 96px，正好装下「4 字名 + 2 位数字」。
+名字能到 5 个字，数字就被挤出卡片 —— **这个 bug 已经发生过两次**
+（「瓜果茄豆 14」「米面粉条 11」，截图上数字半截在框外）。
+
+两次都是先调 CSS 顶过去，治不了根：只要名字还能变长，同样的事就会再来一遍。
+所以这次反过来框住数据。4 这个数不是拍的 —— 现有 20 个小分类里最长就是 4 字，
+说明 4 字够表达；起不出来的短名（「浆果柑橘」而不是「浆果与柑橘类」）对用户也更好扫。
+
+对应地，`scripts/e2e-check.mjs` 里有两条断言在浏览器里量真实像素：
+逐个大类查 `scrollWidth > clientWidth`（有没有被裁），
+以及切遍所有大类看左栏宽度是否**始终相等**（会不会一大一小）。
+数据断言管「名字会不会变长」，像素断言管「真的装下了没有」，两头都堵上。
+
+## 五、状态层：2 个 Pinia store
 
 `src/stores/index.ts` 全部用 setup 语法（`defineStore('x', () => {...})`）。
 
 | store | 持有 | 关键方法 |
 |---|---|---|
 | `useDishStore` | `dishes`、`loaded`、`enabledDishes`、`favorites` | `load(force)`、`filter(params)`、`create`、`save`、`toggle`、`toggleFavorite`、`byId`、`byName`、`remove` |
-| `useLogStore` | `todayLogs`、`allLogs`、`today` | `loadToday`、`loadAll`、`add`、`update`、`remove` |
 | `useUiStore` | `toast` | `showToast(msg, duration)` |
+
+`useLogStore` 在 1.9.5 随记录功能一起删掉了 —— 它持有的三份数据
+（今日记录、全部记录、今日汇总）没有任何页面再读。
 
 `favorites` 是 `dishes.filter(d => d.isFavorite)`，收藏状态只有这一处 ——
 候选池、菜谱、食材、我的页计数、设置页统计读的都是它，不会各算一套。
@@ -211,28 +269,79 @@ function filter(params: Partial<DishFilterParams>): Dish[] {
 **先写 DB → 再 `load(true)` 强制重读**。不维护「本地数组 + DB」两份状态，
 避免写了一半的不一致。数据量只有几十到几百条，重读的成本可以忽略。
 
-## 六、页面层：10 个页面 + 5 个组件
+## 六、页面层：7 个页面 + 10 个组件 + 2 个 composable
 
 ```
 src/pages/
-├── WheelPage.vue          656 行  转盘（结果卡是停稳后弹出的浮层）
-├── IngredientsPage.vue    728 行  食材选做法
-├── RecipesPage.vue        441 行  菜谱列表
-├── RecipeDetailPage.vue   252 行  菜谱详情
-├── RecipeEditPage.vue     211 行  菜谱新建/编辑（同一组件）
-├── LogsPage.vue           618 行  记录（今日概览 + 时间线 + 历史）
-├── LogAddPage.vue         125 行  独立记一笔（新建/编辑共用）
-├── MyPage.vue             202 行  我的
-├── PoolPage.vue           823 行  候选池管理
-└── SettingsPage.vue       232 行  设置（安装 / 数据 / 清空记录）
+├── WheelPage.vue          724 行  转盘（结果卡是停稳后弹出的浮层）
+├── RecipesPage.vue        620 行  菜谱列表
+├── IngredientsPage.vue    584 行  食材选菜品
+├── SettingsPage.vue       366 行  设置（安装 / 数据）
+├── RecipeDetailPage.vue   273 行  菜谱详情
+├── MyPage.vue             264 行  我的
+└── RecipeEditPage.vue     228 行  菜谱新建/编辑（同一组件）
 
 src/components/
-├── WheelCanvas.vue        232 行  Canvas 2D 转盘（纯绘制 + 动画）
-├── FilterDrawer.vue       234 行  三维筛选抽屉
-├── ConfirmDialog.vue      141 行  自绘二次确认弹层（替代 window.confirm）
-├── TopBar.vue              88 行  返回 + 标题 + 右侧插槽
-└── BottomNav.vue           79 行  5 项底部导航
+├── WheelCanvas.vue        197 行  Canvas 2D 转盘（纯绘制 + 动画）
+├── FilterDrawer.vue       194 行  三维筛选抽屉
+├── DishCard.vue           189 行  菜品卡片（菜谱 / 食材推荐 / 转盘结果共用）
+├── ConfirmDialog.vue      115 行  自绘二次确认弹层（替代 window.confirm）
+├── EnabledSwitch.vue      105 行  启用/停用圆钮（34×34，和收藏星等大）
+├── DishActions.vue         90 行  卡片操作区 = 收藏星在上 + 启停在下
+├── TopBar.vue              77 行  返回 + 标题 + 右侧插槽
+├── BottomNav.vue           71 行  4 项底部导航
+├── FavoriteButton.vue      53 行  收藏按钮（星标 + 边框，flat 变体给深底卡片）
+└── FavoriteStar.vue        44 行  自绘 SVG 收藏星（唯一的星形图形）
+
+src/composables/
+├── useDishActions.ts       68 行  启停 / 收藏的**唯一**实现（含提示文案）
+└── useInstall.ts           51 行  PWA 安装引导
 ```
+
+（行数是 1.9.5 的实际值，不四舍五入到整十 —— 这个数字最大的用处是
+「打开文件比对这个数」时能立刻发现文档过期。）
+
+### 6.0 一个操作区只能有一套实现（1.9.4）
+
+早先「启用 / 停用」在 `RecipesPage`、`RecipeDetailPage`、`WheelPage` 里各手写了一遍，
+收藏在四个页面里各写了一遍。加「转盘结果卡上也要能停用」的时候，
+第五份拷贝差点又被贴出来 —— 那是这个项目最容易变成屎山的地方：
+**同一件事有几处实现，就有几处会各自漂移。**
+
+所以 1.9.4 按「逻辑 / 原子 / 组合」三层拆开，页面只剩「把新对象放哪」：
+
+```
+useDishActions.ts    setEnabled / toggleEnabled / toggleFavorite —— 逻辑 + 文案 + 失败回滚
+      ↓ 被这两个组件调用
+EnabledSwitch.vue    34×34 圆钮「启用」/「停用」   FavoriteButton.vue  34×34 圆星
+      ↓ 二者组合（竖排一列：星在上、启停在下）↓
+DishActions.vue      卡片操作区（flat 变体适配深色底）
+      ↓
+三处只写 @toggled / @favorited="onDishChanged"
+```
+
+几条定下来的规矩：
+
+- **逻辑不写在页面里**。页面调用 `useDishActions()`，不要自己拼 `dishStore.toggle` + toast。
+- **`useDishActions` 返回全新的 `Dish` 对象**，不是 `void` 或 `boolean`。
+  这样页面才能写 `dish.value = await setEnabled(d, next)` ——
+  转盘结果卡有个坑：`wheelDishes` 存的是**开转那一刻的对象快照**，
+  不按 id 回填的话，收藏完星标点了没反应（这个 bug 真实发生过）。
+- **收藏不可撤销的地方用 `removable: false`**（默认）：菜谱卡、食材推荐卡、转盘结果卡上
+  再点一次只提示「已经收藏过了」；取消收藏只放在详情页，那里有明确按钮。
+- **深色卡片传 `flat`**：星标和开关在深色背景上用白描边 + 半透明白底，
+  这套样式归 `FavoriteButton` / `EnabledSwitch` 自己管，页面不要覆盖。
+- **排布写死在组件里，不开 `layout` 开关**（1.9.5）。一度加过
+  `layout?: 'row' | 'stack'`，想让列表卡保持横排 —— 但用户要的是
+  「菜谱页是一样的，复用，别又搞几套代码」，三处本来就该长得一样。
+  留着那个 prop 就是留一套没人传的分支，下一个人还得先读它才知道该写什么。
+- **控件尺寸只写在组件里**。`DishActions` 改竖排那一轮顺手把两个控件
+  捏成了 34×26，用户立刻指出「没让你改收藏按钮和启停按钮的大小啊」——
+  页面只负责摆放，尺寸归组件。
+
+`scripts/e2e-check.mjs` 有四组断言盯着这件事：菜谱卡上开关数必须等于星标数
+（少一个说明操作区被拆开了）、**开关和星等大（34×34、圆角 50%）**、
+**开关在星下面（整组只有 34px 宽）**、转盘结果卡上也要能停用且停用后卡片不关。
 
 `ConfirmDialog` 存在的原因值得单独记一笔：它要替代的不是「丑一点的 confirm」，
 而是**一个在 PWA standalone 模式下不工作的 confirm**。iOS 添加到主屏、Android TWA
@@ -241,7 +350,7 @@ src/components/
 所以这不只是样式统一，是功能可用性问题。
 
 **新建 / 编辑共用组件、集中在同一文件里** 是刻意的：
-`RecipeEditPage` 靠 `route.params.id` 判断模式，`LogAddPage` 同理。
+`RecipeEditPage` 靠 `route.params.id` 判断模式。
 两份几乎一样的表单分开维护，一定会漂移。
 
 ### 6.1 转盘的三段式数据流
@@ -286,7 +395,7 @@ dishStore.filter(filters)   →  candidates（全部已启用候选）
         ↓
 recommendByIngredients(selected)   ← src/utils/ai.ts
         ↓
-CATALOG（src/db/catalog.ts，518 道）
+CATALOG（src/db/catalog.ts，542 道）
         ↓ 按「命中食材数」降序，同分按菜名 localeCompare('zh')，取前 8
         ↓ 再按口味 / 分类过滤（与菜谱页同一组 FLAVOR_TAGS / CATEGORY_TAGS）
 SuggestedRecipe[]
@@ -296,14 +405,16 @@ SuggestedRecipe[]
 只是给本地 catalog 套了层命名。看到这个文件名不要以为项目接了模型 ——
 规格明确禁止联网 AI 与 API Key。
 
-### 6.4 记录页的「行内编辑」
+### 6.4 记录页的「行内编辑」（已随记录功能删除，1.9.5）
 
-`LogsPage` 的时间线里每条记录可以就地改成别的餐段 / 删除，
-每个餐段底部有输入框可以直接新增 —— **全程不跳页**。
-这是 DESIGN.md §5 的明确要求（早期版本跳页体验太差）。
+这一段原本描述的是 `LogsPage` 的时间线：每条记录可以就地改成别的餐段 / 删除，
+每个餐段底部有输入框可以直接新增，**全程不跳页**（DESIGN.md §5 的要求）。
 
-`/logs/add` 和 `/logs/:id/edit` 两条独立路由仍然保留，
-用于「我的」页的快捷入口和直接打开链接的场景。
+**1.9.5 整条链路下架之后，这条要求失去载体。** 它讲的是一种编辑体验，
+而记录功能本身已经不存在了 —— 保留这段只会让后来的人去找一个不存在的页面。
+如果哪天记录功能回来，这条要求仍然成立：就地编辑、不跳页。
+
+`/logs/add` 和 `/logs/:id/edit` 两条路由随之删除，`src/pages` 从 9 个文件回到 7 个。
 
 ## 七、样式层
 
@@ -311,7 +422,7 @@ SuggestedRecipe[]
 
 | 位置 | 内容 |
 |---|---|
-| `src/style.css`（383 行） | `:root` 设计变量、reset、共享类（`.card` `.btn` `.tag` `.chip` `.page` `.empty` 等） |
+| `src/style.css`（451 行） | `:root` 设计变量、reset、共享类（`.card` `.btn` `.tag` `.chip` `.page` `.empty` 等） |
 | 各组件 `<style scoped>` | 组件私有布局 |
 
 没有 CSS 框架，没有预处理器，没有 CSS-in-JS。

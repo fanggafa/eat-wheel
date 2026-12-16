@@ -4,7 +4,7 @@
 
 - 技术栈：Vue 3 + Vite + Vue Router（hash）+ Pinia + IndexedDB（`idb`）+ TypeScript
 - 形态：SPA，移动端优先（375–430px），**无后端、无登录、无 API Key**，可部署到任意静态托管
-- 数据：**518 道内置菜品**（每道自带做法、自带图标）；**139 种食材**（6 个大类 / 20 个小分类）；全部存在浏览器本地
+- 数据：**542 道内置菜品**（每道自带做法、自带图标）；**139 种食材**（6 个大类 / 20 个小分类）；全部存在浏览器本地
 - 线上演示：本地运行（见下方「快速开始」）
 
 > **装到手机桌面**：iPhone 用 **Safari** 打开后「分享 → 添加到主屏幕」；Android 用 **Chrome** 的「安装应用」。
@@ -28,7 +28,7 @@ npm run dev          # http://127.0.0.1:5180
 | `npm run build` | 类型检查 + 生产构建到 `dist/`（含 Service Worker） |
 | `npm run preview` | 预览构建产物（离线 / PWA 相关行为在这里验证） |
 | `npm run check:palette` | 断言马卡龙配色的 WCAG AA 对比度（20 对颜色） |
-| `npm run check:data` | 校验菜品 / 食材数据（518 道菜、139 种食材） |
+| `npm run check:data` | 校验菜品 / 食材数据（542 道菜、139 种食材） |
 | `npm run check:dist` | 校验构建产物能否安装、离线、子路径部署 |
 | `npm run check:version` | 版本号与 tag 一致性（防版本号漏升） |
 | `npm run check:pr` | PR 模板类型项与分支前缀一一对应（防两套分类走偏） |
@@ -117,7 +117,7 @@ what-to-eat/
 │   ├── composables/useInstall.ts  # beforeinstallprompt、iOS 检测、安装状态
 │   ├── db/
 │   │   ├── index.ts            # IndexedDB 封装（dishes / mealLogs）
-│   │   ├── catalog.ts          # 518 道菜品（唯一数据源：做法就是菜品字段）
+│   │   ├── catalog.ts          # 542 道菜品（唯一数据源：做法就是菜品字段）
 │   │   ├── details.ts          # 518 道详细做法（用量 / 小标题步骤 / 小贴士，懒加载）
 │   │   ├── seed.ts             # 把 catalog 转成 Dish 记录 + SEED_VERSION
 │   │   └── knowledge.ts        # 90 种食材分组

@@ -71,9 +71,15 @@ await shot('02-result', '/#/', '.wheel-wrap canvas', async () => {
   await page.waitForTimeout(3800)
 })
 
-await shot('03-logs', '/#/logs', '.page')
+/*
+ * 页面清单跟着信息架构走。
+ *
+ * 1.9.3 删了 /pool，1.9.5 删了 /logs 和 /logs/add —— 这里原本还在给它们截图，
+ * 结果是三张白页混在 shots/ 里，而截图脚本本身不报错（兜底路由会把
+ * /#/logs 接到转盘页，所以「能截出东西」，只是截的不是想截的）。
+ */
 await shot('05-recipes', '/#/recipes', '.page')
-await shot('07-pool', '/#/pool', '.page')
+await shot('07-settings', '/#/settings', '.page')
 await shot('08-my', '/#/my', '.page')
 async function pickIngredients() {
   // 注意：两次 shot 都 goto 同一个 hash URL 时浏览器不会重新加载，
@@ -85,10 +91,12 @@ async function pickIngredients() {
     await page.waitForTimeout(300)
   }
 
-  // 选两种食材：早先这里用 .ingredient-chip，页面上没有这个类，一直静默失效
-  const chips = page.locator('.group .chip')
+  // 选两种食材。注意选择器要跟着信息架构走：
+  // 早先是 .ingredient-chip（从来没存在过），后来是 .group .chip（三级导航改版后也没了），
+  // 现在是 .pane .chips .chip —— 右区那一格。
+  const chips = page.locator('.pane .chips .chip')
   const n = await chips.count()
-  if (!n) throw new Error('食材页找不到 .group .chip')
+  if (!n) throw new Error('食材页找不到 .pane .chips .chip')
   await chips.nth(0).click()
   await chips.nth(1).click()
   await page.waitForTimeout(600)
@@ -106,7 +114,10 @@ await shot('11-ingredients-result', '/#/ingredients', '.page', async () => {
     await page.waitForTimeout(500)
   }
 })
-await shot('12-log-add', '/#/logs/add', '.page')
+await shot('12-recipe-detail', '/#/recipes', '.page', async () => {
+  await page.locator('.recipe').first().click()
+  await page.waitForTimeout(900)
+})
 
 await browser.close()
 console.log(`\n截图已输出到 ${outDir}`)
