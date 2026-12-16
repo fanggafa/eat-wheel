@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useDishStore, useUiStore } from '@/stores'
-import { DISH_MEAL_TIMES, INGREDIENT_TAGS, MEAL_LABELS, type Dish } from '@/types'
+import { DISH_MEAL_TIMES, CATEGORY_TAGS, MEAL_LABELS, type Dish } from '@/types'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import TopBar from '@/components/TopBar.vue'
 import { candyClass } from '@/utils/common'
-import { groupOfDishIngredients } from '@/db/knowledge'
 
 const dishStore = useDishStore()
 
@@ -31,44 +30,61 @@ const counts = computed(() => ({
 }))
 
 /*
- * 按食材类型把候选池分组。
+ * 按菜品分类把候选池分组。
  *
- * 之前是一整条平铺的列表：67 道预设菜一路排下去，找「虾」类要滑十几屏，
- * 「菜一多要滑动半天才能看完」说的就是这个（图7）。
+ * 以前按食材大类分（水果 / 水产 / 肉禽 / 蔬菜 / 蛋奶 / 主食）。
+ * 那套分法对「我要找某道菜」几乎没用：一盘菜的关键信息是它**是什么菜**
+ * （家常菜？汤羹？减脂餐？），而不是它用了哪一类食材 ——
+ * 「肉禽」底下同时躺着红烧肉和鸡胸肉沙拉，跳转条分完仍然不知道该点哪个。
+ * 而且食材大类只有 6 个，最大那组几十道菜，仍然要滑很多屏。
  *
- * 分组规则：一道菜可能带多个食材标签，归到它命中的第一个 INGREDIENT_TAGS 里，
- * 保证每道菜只出现一次（否则同一道菜在几个分类里重复，反而更难找）。
- * 一个标签都没有的（比如只填了口味）落到「其他」，不能丢。
- *
- * 顺序跟 INGREDIENT_TAGS 一致，用户心里的分类顺序和筛选抽屉里一样。
+ * 菜品分类是 14 个，分组更细、每组更短，也更贴合菜谱页 / 首页筛选里
+ * 用户已经认得的那套词 —— 同一个「汤羹」在三处指同一批菜。
  */
-/**
- * 候选池按食材大类分组。
+
+/*
+ * 一道菜常常挂好几个分类（「家常菜/快手菜」），但分组里只能出现一次，
+ * 否则同一道菜在几个分类里重复，反而更难找。所以得有个「归哪个桶」的规则。
  *
- * 一道菜的 ingredientTags 现在是具体食材（番茄、鸡蛋、猪肉），
- * 分组要归到这些食材所属的 INGREDIENT_GROUPS 大类（蔬菜、蛋奶、肉禽）。
- * 早先直接拿 ingredientTags 去匹配 INGREDIENT_TAGS 大类名，
- * 一个都对不上，323 道菜全掉进「其他」，分组和跳转条看起来就没了。
+ * 试过按 CATEGORY_TAGS 的顺序取第一个命中的 —— 不行：家常菜有 402 道、
+ * 而且绝大多数菜的标签里都带它，它排在第一位就把 402 道全吞了，
+ * 剩下的分类要么只剩个位数，夜宵 / 儿童餐 / 孕妇餐直接变成空组、跳转条上根本看不见。
  *
- * 一道菜可能跨多个大类，归到第一个命中的，保证只出现一次。
+ * 现在改成**取最具体的那一个**：按该分类在全池的频次排序，频次最低（最窄）的优先。
+ * 家常菜挂了 402 次、最不具体，自然总是让位给汤羹 / 凉菜 / 孕妇餐这些窄标签。
+ * 实测 14 个分类全都放得下菜，最大一组也从 402 降到 165。
+ *
+ * 频次固定用整个池子算，不跟着上面的「全部 / 已启用 / 自建」筛选跑 ——
+ * 否则切换筛选时分桶规则会跟着抖动，同一道菜前后跳到不同组里。
  */
+const categoryFrequency = computed(() => {
+  const freq = new Map<string, number>()
+  for (const dish of dishStore.dishes) {
+    for (const c of dish.categoryTags) freq.set(c, (freq.get(c) ?? 0) + 1)
+  }
+  return freq
+})
+
 const groupedDishes = computed(() => {
+  const freq = categoryFrequency.value
   const buckets = new Map<string, Dish[]>()
-  for (const tag of INGREDIENT_TAGS) buckets.set(tag, [])
+  for (const tag of CATEGORY_TAGS) buckets.set(tag, [])
   const others: Dish[] = []
 
   for (const dish of dishes.value) {
-    // 一道菜可能跨多个大类，取第一个命中的，保证只出现一次
-    const tag = groupOfDishIngredients(dish.ingredientTags)
-    if (tag && buckets.has(tag)) buckets.get(tag)!.push(dish)
+    // 取频次最低（最具体）的那个分类；频次相同就按 CATEGORY_TAGS 顺序稳定收口
+    const cat = dish.categoryTags
+      .filter((c) => freq.has(c))
+      .sort((a, b) => (freq.get(a) ?? 0) - (freq.get(b) ?? 0))[0]
+    if (cat && buckets.has(cat)) buckets.get(cat)!.push(dish)
     else others.push(dish)
   }
 
   const result = [...buckets.entries()]
     .filter(([, items]) => items.length > 0)
-    .map(([title, items]) => ({ title, key: `ing-${title}`, items }))
+    .map(([title, items]) => ({ title, key: `cat-${title}`, items }))
 
-  if (others.length) result.push({ title: '其他', key: 'ing-others', items: others })
+  if (others.length) result.push({ title: '其他', key: 'cat-others', items: others })
   return result
 })
 

@@ -7,6 +7,8 @@ dist-ssr/
 
 # local test artifacts
 shots/
+shot/
+live-*.png
 
 # logs
 *.log

@@ -396,7 +396,11 @@ onMounted(() => {
               </template>
             </li>
           </ul>
-          <p v-else class="segment__empty">还没有记录</p>
+          <!--
+            空餐段不再额外写一行「还没有记录」：下面那条输入框的 placeholder
+            已经写着「在早餐吃了什么，回车记下」，同一件事说两遍，
+            四个空餐段就多出四行字、把整页顶出屏幕一截。
+          -->
 
           <div class="segment__add">
             <input
@@ -465,7 +469,16 @@ onMounted(() => {
         >
           <span class="month__label">{{ m.label }}</span>
           <span class="month__count">{{ m.dayCount }} 天 · {{ m.logCount }} 条</span>
-          <span class="month__arrow" aria-hidden="true">▾</span>
+          <svg class="month__arrow" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+            <path
+              d="M2.5 4.5 6 8l3.5-3.5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
         </button>
 
         <div v-if="isMonthOpen(m.key, m.isLatest)" class="month__body">
@@ -716,7 +729,7 @@ onMounted(() => {
 
 /*
  * 已记录的餐段点亮 —— 用这个餐段自己的糖果色，而不是四格同一个粉。
- * 四格同色时「早/午/晚/加餐」等于只有一个状态；分色之后扫一眼就知道
+ * 四格同色时「早/午/晚/夜宵」等于只有一个状态；分色之后扫一眼就知道
  * 哪一餐吃了、哪一餐还空着（空的保持灰）。
  */
 .overview__meal--lit {
@@ -910,12 +923,6 @@ onMounted(() => {
   justify-content: flex-end;
 }
 
-.segment__empty {
-  font-size: 12px;
-  color: var(--muted);
-  padding: 4px 2px 8px;
-}
-
 .segment__add {
   display: flex;
   align-items: center;
@@ -1000,8 +1007,10 @@ onMounted(() => {
   color: var(--muted);
 }
 
+/* 折线箭头而不是字符 `▾`：字符跟着正文字体走，粗细和基线都不受控。 */
 .month__arrow {
-  font-size: 11px;
+  flex-shrink: 0;
+  display: block;
   color: var(--primary);
   transition: transform 0.18s ease;
 }

@@ -7,6 +7,7 @@ import { useDishStore, useUiStore } from '@/stores'
 import { candyClass } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
 import { recommendByIngredients } from '@/utils/ai'
+import FavoriteStar from '@/components/FavoriteStar.vue'
 
 const router = useRouter()
 const dishStore = useDishStore()
@@ -285,6 +286,10 @@ onMounted(() => {
           </div>
 
           <div class="pane">
+            <div class="pane__head">
+              <span class="pane__title">{{ activeSub }}</span>
+              <span class="pane__count">{{ items.length }} 种</span>
+            </div>
             <div class="chips">
               <button
                 v-for="item in items"
@@ -345,13 +350,14 @@ onMounted(() => {
             </div>
             <button
               type="button"
-              class="fav"
-              :class="{ 'fav--saved': isSaved(recipe.name) }"
+              class="fav favbtn"
+              :class="{ 'favbtn--on': isSaved(recipe.name) }"
               :disabled="savingName === recipe.name"
               :aria-label="isSaved(recipe.name) ? '已收藏' : '收藏菜谱'"
+              :aria-pressed="isSaved(recipe.name)"
               @click.stop="collect(recipe)"
             >
-              {{ isSaved(recipe.name) ? '★' : '☆' }}
+              <FavoriteStar :on="isSaved(recipe.name)" />
             </button>
           </div>
           <p class="recipe__steps">{{ recipe.steps }}</p>
@@ -461,7 +467,7 @@ onMounted(() => {
   overflow-x: auto;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  padding-bottom: 2px;
+  padding: 2px 2px 4px;
 }
 
 .cats::-webkit-scrollbar {
@@ -470,35 +476,53 @@ onMounted(() => {
 
 .cats__item {
   flex: 0 0 auto;
-  padding: 7px 14px;
+  padding: 8px 15px;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 600;
   color: var(--muted);
   background: var(--card);
+  border: 1px solid rgba(249, 185, 200, 0.5);
   white-space: nowrap;
-  transition: background 0.15s, color 0.15s;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 
+/* 选中的大类用实心主色。它是这一页范围最大的锚点，
+   留在浅底上会和下面左栏的选中项抢注意力。 */
 .cats__item--active {
   background: var(--primary);
+  border-color: transparent;
   color: #fff;
+  font-weight: 700;
 }
 
 /* 下面这段才是「左栏小分类 + 右栏食材」两栏 */
 .body {
   display: grid;
-  grid-template-columns: 78px 1fr;
+  /* 左栏多给 6px：左边框 + 内边距 + 选中竖条之后，
+     78px 只剩 58px 给文字，「豆制品」会被压到换行。 */
+  grid-template-columns: 84px 1fr;
   gap: 8px;
   align-items: start;
 }
 
+/*
+ * 左栏做成一张独立的白卡。
+ *
+ * 早先左栏就是一列漂在浅粉底上的灰字，右栏是两列白 chip ——
+ * 左栏看着像说明文字而不是可点的分类，两栏也不像同一个组件。
+ * 现在左栏自己有底有边，和右栏的 chip 处在同一次元里。
+ */
 .rail {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   position: sticky;
   top: 10px;
+  background: var(--card);
+  border: 1px solid rgba(249, 185, 200, 0.5);
+  border-radius: 14px;
+  padding: 4px;
 }
 
 .rail__item {
@@ -508,8 +532,8 @@ onMounted(() => {
   min-height: 40px;
   /* 左内边距多留 10px 给选中态的竖条，右内边距烧掉角标位置，
      文字区域才不会被角标挤成两行（「豆制品」三个字也要一行放得下）。 */
-  padding: 8px 20px 8px 10px;
-  border-radius: 12px;
+  padding: 8px 14px 8px 10px;
+  border-radius: 10px;
   font-size: 13px;
   font-weight: 600;
   color: var(--muted);
@@ -532,7 +556,7 @@ onMounted(() => {
   top: 50%;
   transform: translateY(-50%);
   width: 3px;
-  height: 18px;
+  height: 16px;
   border-radius: 999px;
   background: var(--primary);
 }
@@ -569,15 +593,47 @@ onMounted(() => {
   gap: 8px;
 }
 
+/* 右栏标题：让「当前在看哪个小分类」有明确的落点。
+   早先右栏直接就是一片 chip，切左栏后只能靠 chip 内容反推现在在哪一组。 */
+.pane__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 2px 8px;
+}
+
+.pane__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.pane__count {
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .pane .chip {
   justify-content: center;
   width: 100%;
-  min-height: 38px;
+  min-height: 40px;
+  padding: 6px 8px;
   font-size: 13px;
   /* 外层已经是浅糖果底，chip 用白底才分得出来；
      选中态仍走全局 .chip--active（树莓软底），不会被这条盖掉。 */
   background: var(--card);
+  /* 白卡落在浅粉底上会糊，给一层极淡的粉边把格子框出来 */
+  border-color: rgba(249, 185, 200, 0.5);
+  /* 长食材名（千页豆腐）折行也别顶出格子 */
+  overflow-wrap: anywhere;
+  line-height: 1.25;
 }
+
+/*
+ * 奇数个食材（肉禽·猪肉 9 个）时最后一项会占左半格、右边空着。
+ * 试过让它 `grid-column: 1 / -1` 横跨两列收边 —— 结果一个「猪蹄」拉成整行宽，
+ * 比旁边每格大一倍，看着像点错了。空半格就空着，格子宽度保持一致才对。
+ */
 
 .group {
   margin-bottom: 8px;
@@ -626,9 +682,23 @@ onMounted(() => {
   color: #ffe3ea;
 }
 
+/*
+ * 收藏按钮用全局 `.favbtn`（见 style.css），这里只处理深色「最佳匹配」卡。
+ *
+ * 深色卡上粉色底圈会糊成一团，所以换成半透明白底 + 浅桃色星；
+ * 已收藏时让它保持满色渐变 —— 那一格是整页唯一的彩色锚点，
+ * 盖成半透明反而看不出「这颗已经收藏过了」。
+ */
 .recipe--featured .fav {
-  color: var(--candy-peach);
+  border-color: rgba(255, 255, 255, 0.24);
   background: rgba(255, 255, 255, 0.14);
+  color: var(--candy-peach);
+}
+
+.recipe--featured .fav.favbtn--on {
+  border-color: transparent;
+  background: linear-gradient(135deg, #ff9db4, var(--primary));
+  color: #fff;
 }
 
 .recipe--featured .badge {
@@ -681,21 +751,9 @@ onMounted(() => {
   margin-top: 6px;
 }
 
+/* 收藏按钮的位置在这儿，视觉本体是全局 `.favbtn`。 */
 .fav {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--fill);
-  color: var(--primary-dark);
-  font-size: 18px;
   flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.fav--saved {
-  background: var(--primary-soft);
 }
 
 .recipe__steps {

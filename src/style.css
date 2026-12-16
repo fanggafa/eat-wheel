@@ -32,6 +32,8 @@
   --card: #ffffff;
   --nav: #fffdfb;
   --fill: #fdf1f4;
+  /* chip 专用底色：比 --fill 深一档，边一清楚才看得出「这是能点的」(见 .chip) */
+  --chip-fill: #fadbe4;
   --text: #3a2f33;
   --muted: #7a6b72;
   /* 次级但必须读得清的文字（chip 文字、步骤正文）。
@@ -249,13 +251,20 @@ ul {
 
 /* —— 药丸筛选 chip -------------------------------------------------------- */
 
+/*
+ * chip 的底色用 --chip-fill，比卡片上的 --fill 深一档。
+ *
+ * --fill (#fdf1f4) 是给大面积卡片打底用的，浅到几乎和白一样；
+ * chip 只有 26px 高，放在白卡上再刷这个色，看起来就是「几个字浮在那里」，
+ * 分不清哪些是可点的。深一档之后边界清楚，文字对比度仍有 6.3:1（要求 4.5）。
+ */
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 6px 12px;
   border-radius: 999px;
-  background: var(--fill);
+  background: var(--chip-fill);
   color: var(--ink-soft);
   font-size: 13px;
   border: 1px solid transparent;
@@ -405,6 +414,46 @@ ul {
 .chip.tag--taro.chip--active {
   background: var(--candy-taro);
   border-color: rgba(95, 75, 147, 0.28);
+}
+
+/* —— 收藏按钮 ------------------------------------------------------------- */
+
+/*
+ * 统一原件：菜谱卡、菜谱详情、食材推荐三处都长这样。
+ *
+ * 早先这三个地方各写了一版自己的：菜谱卡是 36px 粉圈 + 永远实心的白星，
+ * 详情页是一颗不描边、没有底色的「☆ 收藏」文字，食材页是 34px 灰圈。
+ * 同一件事在三个页面上是三种东西，用户看不出它们是同一个操作 ——
+ * 所以收到这里，改一次三处一起变。
+ *
+ * 状态靠**形状 + 颜色**双通道表达：没收藏是空心星、浅粉底，
+ * 收藏了才是满色星、糖果渐变。只靠颜色深浅的话，一屏几十颗星扫过去
+ * 数不清哪几道已经收藏。
+ */
+.favbtn {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(201, 62, 96, 0.22);
+  background: var(--fill);
+  color: var(--primary);
+  font-size: 16px;
+  line-height: 1;
+  transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.12s;
+}
+
+.favbtn:active {
+  transform: scale(0.9);
+}
+
+.favbtn--on {
+  border-color: transparent;
+  background: linear-gradient(135deg, #ff9db4, var(--primary));
+  color: #fff;
 }
 
 /* —— 表单 ---------------------------------------------------------------- */

@@ -15,6 +15,7 @@ const pairs = [
   ['--muted', '#7a6b72', '--bg', '#fff9f5', 4.5, '次要文字在页面底上'],
   ['--muted', '#7a6b72', '--fill', '#fdf1f4', 4.5, '次要文字在浅粉填充上'],
   ['--ink-soft', '#5c4b52', '--fill', '#fdf1f4', 7, 'chip / tag 文字在浅粉填充上'],
+  ['--ink-soft', '#5c4b52', '--chip-fill', '#fadbe4', 4.5, 'chip 文字在加深后的 chip 底上'],
   // 主色（树莓粉）
   ['--primary', '#c93e60', '--card', '#ffffff', 4.5, '主色作为文字'],
   ['--primary-dark', '#a02c48', '--card', '#ffffff', 6, '深主色文字'],

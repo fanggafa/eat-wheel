@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import WheelCanvas from '@/components/WheelCanvas.vue'
 import FilterDrawer from '@/components/FilterDrawer.vue'
+import FavoriteStar from '@/components/FavoriteStar.vue'
 import { useDishStore, useLogStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, type Dish, type MealTime, type WheelFilters } from '@/types'
 import { candyClass, currentMealTime, pickRandom, shuffle } from '@/utils/common'
@@ -18,7 +19,7 @@ const ui = useUiStore()
 const version = __APP_VERSION__
 
 const wheelRef = ref<InstanceType<typeof WheelCanvas> | null>(null)
-const filters = ref<WheelFilters>({ mealTime: '', flavors: [], ingredients: [], categories: [] })
+const filters = ref<WheelFilters>({ mealTime: '', flavors: [], categories: [] })
 const drawerVisible = ref(false)
 const wheelDishes = ref<Dish[]>([])
 const resultDish = ref<Dish | null>(null)
@@ -51,7 +52,7 @@ const candidates = computed(() => dishStore.filter(filters.value))
 const filterChips = computed(() => {
   const chips: string[] = []
   if (filters.value.mealTime) chips.push(MEAL_LABELS[filters.value.mealTime as MealTime])
-  chips.push(...filters.value.flavors, ...filters.value.ingredients, ...filters.value.categories)
+  chips.push(...filters.value.flavors, ...filters.value.categories)
   return chips
 })
 
@@ -104,6 +105,24 @@ function defaultMeal(dish: Dish): MealTime {
   const current = currentMealTime()
   if (dish.mealTimes.includes(current)) return current
   return dish.mealTimes.find((m) => m !== 'snack') ?? dish.mealTimes[0] ?? 'lunch'
+}
+
+/**
+ * 预填盘面。
+ *
+ * `wheelDishes` 早先只在 `spinNow()` 里赋值，于是首屏的转盘是一张白盘 ——
+ * 没有扇区、没有字，只有一个 GO 孤零零地悬在中间。用户看到的第一眼不是
+ * 「一个转盘」，而是「一个圆」，下面还得配一句「点中间的 GO 开始」来救场。
+ *
+ * 现在挂载时先随机摆 12 格进去：进来就是一只摆满了菜的转盘，一眼看懂
+ * 这东西是干什么的。点 GO 时再重新洗一次牌 —— 每次转仍然是真随机，
+ * 预填的这一盘只是「待转的初始状态」，不参与抽取，也不影响随机性。
+ */
+function primeWheel(): void {
+  if (wheelDishes.value.length) return
+  const pool = candidates.value
+  if (!pool.length) return
+  wheelDishes.value = shuffle(pool).slice(0, 12)
 }
 
 /**
@@ -163,15 +182,17 @@ function applyFilters(next: WheelFilters): void {
   drawerVisible.value = false
   wheelDishes.value = []
   resultDish.value = null
-  // 候选换了，盘面上的扇区已经清空，回到「点 GO 开始」的初始态
+  // 候选换了就重摆一盘：盘面上出现的必须是新的候选，不能留着旧的 12 道
+  primeWheel()
   hasSpun.value = false
 }
 
 function resetFilters(): void {
-  filters.value = { mealTime: '', flavors: [], ingredients: [], categories: [] }
+  filters.value = { mealTime: '', flavors: [], categories: [] }
   drawerVisible.value = false
   wheelDishes.value = []
   resultDish.value = null
+  primeWheel()
   hasSpun.value = false
 }
 
@@ -190,6 +211,27 @@ function resetFilters(): void {
 const alreadyLogged = computed(
   () => loggedDishId.value !== '' && loggedDishId.value === resultDish.value?.id,
 )
+
+/**
+ * 结果卡上的收藏。
+ *
+ * 注意不能在卡片上直接读 `resultDish.isFavorite` 然后 toggle 就完事：
+ * `wheelDishes` 里存的是**转盘开转那一刻的菜品快照**，而 toggleFavorite
+ * 会写库并重新 load 一遍 dishes —— 快照不会跟着变，星标就会点了没反应。
+ * 所以收藏完按 id 从 store 里取回最新对象，回填到 resultDish 和盘面那一格，
+ * 这样卡片、盘面、菜谱页读的是同一份状态。
+ */
+async function toggleFavorite(): Promise<void> {
+  const dish = resultDish.value
+  if (!dish) return
+  await dishStore.toggleFavorite(dish.id)
+  const fresh = dishStore.dishes.find((d) => d.id === dish.id)
+  if (fresh) {
+    resultDish.value = fresh
+    const i = wheelDishes.value.findIndex((d) => d.id === dish.id)
+    if (i >= 0) wheelDishes.value[i] = fresh
+  }
+}
 
 /** 主按钮文案：记完之后直接说记到了哪一餐，比只写「已记录」信息量大。 */
 const eatLabel = computed(() => {
@@ -240,6 +282,7 @@ onMounted(async () => {
   window.addEventListener('resize', resize)
   window.addEventListener('keydown', onKeydown)
   await dishStore.load()
+  primeWheel()
 })
 
 /*
@@ -269,15 +312,38 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <button type="button" class="filter-bar" @click="drawerVisible = true">
-      <span class="filter-bar__label">
-        <template v-if="hasFilter">
-          {{ filterChips.join(' · ') }}
-        </template>
-        <template v-else>筛选菜品</template>
+    <button type="button" class="filter-bar" :class="{ 'filter-bar--on': hasFilter }" @click="drawerVisible = true">
+      <span class="filter-bar__icon" aria-hidden="true">
+        <svg viewBox="0 0 16 16" width="14" height="14">
+          <path
+            d="M2 4h12M4.5 8h7M6.5 12h3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </svg>
       </span>
-      <span class="filter-bar__count">{{ candidates.length }} 道候选</span>
-      <span class="filter-bar__arrow">▾</span>
+      <span class="filter-bar__body">
+        <span class="filter-bar__title">{{ hasFilter ? '已筛选' : '筛选菜品' }}</span>
+        <span v-if="hasFilter" class="filter-bar__label">{{ filterChips.join(' · ') }}</span>
+        <span v-else class="filter-bar__label">按口味、分类、食材挑一挑</span>
+      </span>
+      <span class="filter-bar__count">{{ candidates.length }} 道</span>
+      <!--
+        箭头朝下而不是朝右：朝右是「跳到另一个页面」，而这里是就地展开抽屉，
+        朝下才对得上「从这里拉出来一层」。
+      -->
+      <svg class="filter-bar__arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+        <path
+          d="M2.5 4.5 6 8l3.5-3.5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
     </button>
 
     <p class="pool-tip">
@@ -292,7 +358,17 @@ onBeforeUnmount(() => {
         @spin-end="handleSpinEnd"
         @center-click="handleCenterClick"
       />
-      <p v-if="!hasSpun" class="wheel-hint">点转盘中央的 GO 或下方按钮开始</p>
+      <!--
+        提示语只留「怎么开始」和「会发生什么」两句。
+        早先是一句长话「转盘转一圈会停在某一格，那就是今天这一餐 —— 点中间的 GO
+        或下面的按钮都能转」：先讲结果、再讲操作，中间还夹一个破折号，
+        转盘下面这个位置根本没人读得完；而且「下面的按钮」当时并不存在
+        （「再转一次」要转完才出现）。
+      -->
+      <div v-if="!hasSpun" class="wheel-hint">
+        <p class="wheel-hint__main">点中间的 <b>GO</b> 开始</p>
+        <p class="wheel-hint__sub">转盘停下是哪一格，今天就吃哪道</p>
+      </div>
       <button v-else type="button" class="btn btn--primary btn--block spin-again" @click="spinNow">
         再转一次
       </button>
@@ -321,7 +397,7 @@ onBeforeUnmount(() => {
             <button type="button" class="result__close" aria-label="关闭" @click="closeResult">✕</button>
             <div class="result__head">
               <span class="result__emoji">{{ dishIcon(resultDish.name, resultDish.ingredientTags) }}</span>
-              <div>
+              <div class="result__intro">
                 <h2 class="result__name">{{ resultDish.name }}</h2>
                 <p class="result__tags">
                   <span
@@ -334,7 +410,6 @@ onBeforeUnmount(() => {
                 </p>
               </div>
             </div>
-
             <p class="result__label">记到哪一餐？</p>
             <div class="chips result__meals">
               <button
@@ -363,6 +438,22 @@ onBeforeUnmount(() => {
                 {{ eatLabel }}
               </button>
               <button type="button" class="btn btn--ghost" @click="viewRecipe">看做法</button>
+              <!--
+                收藏放在这一行，而不是刚才的右上角。
+                右上角已经有「关闭」了 —— 两颗 34px 的圆按钮挤在同一个角，
+                图标又都是白底圆，用户第一眼分不清哪个是关、哪个是收藏。
+                这里和两个动作按钮并排，位置稳定、也不会和关闭抢地方。
+              -->
+              <button
+                type="button"
+                class="result__fav favbtn"
+                :class="{ 'favbtn--on': resultDish.isFavorite }"
+                :aria-label="resultDish.isFavorite ? '取消收藏' : '收藏'"
+                :aria-pressed="resultDish.isFavorite"
+                @click="toggleFavorite"
+              >
+                <FavoriteStar :on="resultDish.isFavorite" />
+              </button>
             </div>
 
             <button type="button" class="result__again" @click="closeResult">不是这道，回转盘再转</button>
@@ -459,45 +550,97 @@ onBeforeUnmount(() => {
   margin-top: 2px;
 }
 
+/*
+ * 筛选条。
+ *
+ * 早先它就是一行字 + 一个数字 + 一个 `▾`：看不出这是个能点的入口，
+ * 也没说清点进去能干什么（「筛选菜品」四个字太笼统）。
+ * 现在给它一个漏斗图标 + 两行文字（标题 + 副标题），
+ * 读起来像一张「当前筛选状态」的卡片，而不是一条纯文本。
+ *
+ * 有了筛选条件时整条变成主色系：标题写「已筛选」，
+ * 第二行摊开具体的条件 —— 用户转了半天忘了自己筛过什么，
+ * 一眼就能看见，不用点开抽屉去核对。
+ */
 .filter-bar {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   background: var(--card);
   border: 1px solid rgba(249, 185, 200, 0.45);
-  border-radius: 14px;
-  padding: 11px 14px;
+  border-radius: 16px;
+  padding: 10px 12px;
   box-shadow: var(--shadow);
   text-align: left;
-  transition: transform 0.12s ease;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
 }
 
 .filter-bar:active {
   transform: scale(0.99);
 }
 
-.filter-bar__label {
+.filter-bar--on {
+  border-color: rgba(201, 62, 96, 0.3);
+  background: linear-gradient(135deg, #fff 0%, #fff5f8 100%);
+}
+
+/* 漏斗：方底圆角的小方块，比裸图标更像「按钮的一部分」，也和右侧箭头呼应 */
+.filter-bar__icon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+
+.filter-bar__body {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.filter-bar__title {
   font-size: 13px;
+  font-weight: 700;
   color: var(--text);
+}
+
+.filter-bar--on .filter-bar__title {
+  color: var(--primary-dark);
+}
+
+.filter-bar__label {
+  font-size: 11px;
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.filter-bar--on .filter-bar__label {
+  color: var(--ink-soft);
+}
+
 .filter-bar__count {
+  flex-shrink: 0;
   font-size: 12px;
+  font-weight: 600;
   color: var(--primary-dark);
   background: var(--primary-soft);
   border-radius: 999px;
-  padding: 2px 9px;
-  flex-shrink: 0;
+  padding: 3px 9px;
 }
 
 .filter-bar__arrow {
+  flex-shrink: 0;
+  display: block;
   color: var(--muted);
-  font-size: 12px;
 }
 
 .pool-tip {
@@ -528,9 +671,25 @@ onBeforeUnmount(() => {
 
 .wheel-hint {
   text-align: center;
+  margin-top: 4px;
+}
+
+/* 主句是「动作」，加大加粗；副句是「结果」，弱化成一行小字。
+   两句分工，比一句长话更好扫。 */
+.wheel-hint__main {
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.wheel-hint__main b {
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+
+.wheel-hint__sub {
+  margin-top: 2px;
   font-size: 12px;
   color: var(--muted);
-  margin-top: 2px;
 }
 
 .spin-again {
@@ -619,6 +778,26 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 12px;
+  /* 右上角压着一个关闭按钮（绝对定位），标题行要给标题让出这条缝 */
+  padding-right: 30px;
+}
+
+/*
+ * 文字区吃掉剩余宽度并允许收缩 —— 菜名长了要能换行，
+ * 而不是把右边那颗收藏星挤出卡片（flex 子项默认 min-width:auto 会顶住）。
+ */
+.result__intro {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 收藏星：和「就吃这个 / 看做法」同一行，本身是个圆，不需要拉伸 */
+.result__fav {
+  align-self: stretch;
+  height: auto;
+  min-height: 40px;
+  width: 44px;
+  border-radius: 12px;
 }
 
 .result__emoji {
