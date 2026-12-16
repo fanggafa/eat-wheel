@@ -7,6 +7,7 @@ import { candyClass } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
 import DishCard from '@/components/DishCard.vue'
 import DishActions from '@/components/DishActions.vue'
+import FavoriteToggle from '@/components/FavoriteToggle.vue'
 
 const router = useRouter()
 const dishStore = useDishStore()
@@ -193,17 +194,16 @@ onMounted(() => {
         </div>
 
         <div class="resultbar__toggles">
-          <button
-            type="button"
-            class="favtoggle"
-            :class="{ 'favtoggle--on': onlyFavorite }"
-            :aria-pressed="onlyFavorite"
-            @click="onlyFavorite = !onlyFavorite"
-          >
-            <span class="favtoggle__star" aria-hidden="true">★</span>
-            只看收藏
-            <span class="favtoggle__num">{{ favoriteCount }}</span>
-          </button>
+          <!--
+            「只看收藏」：和转盘页用的是同一个组件，外观只有一处定义。
+            compact 是因为这里塞在筛选条右侧，左右空间比转盘页紧。
+          -->
+          <FavoriteToggle
+            :on="onlyFavorite"
+            :count="favoriteCount"
+            compact
+            @toggle="onlyFavorite = !onlyFavorite"
+          />
           <!--
             「已停用」只在真有停用的菜时出现：一个写 0 的开关是个死控件，
             点下去列表不变，反而让人以为坏了。徽标上的数字就是计数本身。
@@ -211,14 +211,14 @@ onMounted(() => {
           <button
             v-if="disabledCount"
             type="button"
-            class="favtoggle favtoggle--off"
-            :class="{ 'favtoggle--off-on': onlyDisabled }"
+            class="stattoggle"
+            :class="{ 'stattoggle--on': onlyDisabled }"
             :aria-pressed="onlyDisabled"
             @click="onlyDisabled = !onlyDisabled"
           >
-            <span class="favtoggle__dot" aria-hidden="true" />
+            <span class="stattoggle__dot" aria-hidden="true" />
             已停用
-            <span class="favtoggle__num">{{ disabledCount }}</span>
+            <span class="stattoggle__num">{{ disabledCount }}</span>
           </button>
         </div>
       </div>
@@ -528,76 +528,40 @@ onMounted(() => {
   flex-shrink: 0;
 }
 
-.favtoggle {
+/*
+ * 「已停用」开关。
+ *
+ * 外形和「只看收藏」同高同圆角，但**不抢粉色** —— 停用是次要状态
+ * （多数人从不碰它），所以用灰描边区分层级；选中时给一层浅灰底
+ * 而不是粉色渐变，因为它表达的是「这些不参与抽选」，
+ * 拿一套「高亮＝好消息」的粉色去说这件事是反的。
+ *
+ * 左侧小圆点是空心的，和 EnabledSwitch 里停用态的视觉一致：
+ * 全站的「停用」都长这样，不需要在每处重新学一遍。
+ *
+ * 类名从 favtoggle--off 改成 stattoggle，是为了让它和收藏开关彻底分开。
+ * 收藏开关已经搬进 `components/FavoriteToggle.vue`（转盘页也用它），
+ * 如果这里继续挂着 .favtoggle 基类，就等于半个控件还留在页面里 ——
+ * 改组件的时候会以为页面上的样式已经没用了。
+ */
+.stattoggle {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   height: 30px;
   padding: 0 11px;
   border-radius: 15px;
-  border: 1px solid rgba(201, 62, 96, 0.22);
+  border: 1px solid var(--border);
   background: var(--card);
-  color: var(--muted);
+  color: var(--ink-soft);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
   transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
 }
 
-.favtoggle__star {
-  font-size: 13px;
-  line-height: 1;
-  /* 原先写的是 rgba(201, 62, 96, 0.32)，压白底实测 **1.60:1** —— 
-     这颗星是「只看收藏」这个筛选的唯一图标提示，淡到几乎看不见。
-     装饰性图标也应有 3:1；改用 #d0607c（3.72:1），既保留「未激活」的轻，
-     又不至于在千元机上完全消失。 */
-  color: #d0607c;
-  transition: color 0.15s ease;
-}
-
-.favtoggle__num {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 0 5px;
-  border-radius: 8px;
-  background: var(--fill);
-  color: var(--muted);
-  line-height: 15px;
-}
-
-.favtoggle--on {
-  border-color: transparent;
-  background: var(--accent-fill);
-  color: var(--accent-ink);
-  box-shadow: 0 4px 12px rgba(163, 44, 72, 0.16);
-}
-
-.favtoggle--on .favtoggle__star {
-  color: var(--accent-ink);
-}
-
-.favtoggle--on .favtoggle__num {
-  background: rgba(255, 255, 255, 0.26);
-  color: #fff;
-}
-
-/*
- * 「已停用」开关：和「只看收藏」同一套形制，但**不抢粉色**。
- *
- * 停用是一个次要状态（多数人从不碰它），用灰描边区分层级；
- * 选中时给一层浅灰底而不是粉色渐变 —— 它表达的是「这些是不参与抽选的」，
- * 用一套「高亮 = 好消息」的粉色去说这件事是反的。
- *
- * 左侧小圆点是空心的，和 EnabledSwitch 里停用态的视觉一致：
- * 全站的「停用」都长这样，不需要在每处重新学一遍。
- */
-.favtoggle--off {
-  border-color: var(--border);
-  background: var(--card);
-  color: var(--ink-soft);
-}
-
-.favtoggle__dot {
+.stattoggle__dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -607,17 +571,27 @@ onMounted(() => {
   transition: opacity 0.15s ease;
 }
 
-.favtoggle--off-on {
+.stattoggle__num {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--muted);
+  line-height: 15px;
+}
+
+.stattoggle--on {
   border-color: rgba(92, 75, 82, 0.28);
   background: var(--seg-fill);
   color: var(--ink-soft);
 }
 
-.favtoggle--off-on .favtoggle__dot {
+.stattoggle--on .stattoggle__dot {
   opacity: 1;
 }
 
-.favtoggle--off-on .favtoggle__num {
+.stattoggle--on .stattoggle__num {
   background: rgba(255, 255, 255, 0.7);
   color: var(--ink-soft);
 }

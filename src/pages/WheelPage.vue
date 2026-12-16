@@ -5,6 +5,7 @@ import WheelCanvas from '@/components/WheelCanvas.vue'
 import FilterDrawer from '@/components/FilterDrawer.vue'
 import DishActions from '@/components/DishActions.vue'
 import DishCard from '@/components/DishCard.vue'
+import FavoriteToggle from '@/components/FavoriteToggle.vue'
 import { useDishStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, type Dish, type MealTime, type WheelFilters } from '@/types'
 import { pickRandom, shuffle } from '@/utils/common'
@@ -38,14 +39,58 @@ const hasSpun = ref(false)
 const wheelNames = computed(() => wheelDishes.value.map((d) => d.name))
 const candidates = computed(() => dishStore.filter(filters.value))
 
+/**
+ * 只看收藏：把候选池收窄到「我的收藏」里。
+ *
+ * 为什么是个独立开关，而不是塞进筛选抽屉：
+ * 抽屉里那三个维度（时段 / 口味 / 分类）都是「这道菜是什么」，
+ * 叠起来越筛越窄；而「只看收藏」是**换一个池子**——用户的原话是
+ * 「可以直接从收藏的菜谱中抽一个」，说的是「我不在乎别的菜了，
+ * 就在我攒下的这些里挑」。这种「一键换池」的操作埋在抽屉里要点两次，
+ * 放在筛选条旁边一次就到。
+ *
+ * 它和三个维度是**与**关系：先按收藏收窄，再在收藏里按口味/分类筛。
+ * 顺序反过来的结果一样，但语义上「池子」先于「条件」。
+ */
+const onlyFavorite = ref(false)
+
+/** 收藏池里按三维筛选后的结果；`onlyFavorite` 关掉时就是全部候选。 */
+const poolDishes = computed(() =>
+  onlyFavorite.value ? candidates.value.filter((d) => d.isFavorite) : candidates.value,
+)
+
+const favoriteCount = computed(() => dishStore.favorites.length)
+
 const filterChips = computed(() => {
   const chips: string[] = []
+  if (onlyFavorite.value) chips.push('收藏')
   if (filters.value.mealTime) chips.push(MEAL_LABELS[filters.value.mealTime as MealTime])
   chips.push(...filters.value.flavors, ...filters.value.categories)
   return chips
 })
 
 const hasFilter = computed(() => filterChips.value.length > 0)
+
+/**
+ * 转盘底下那行池子说明。
+ *
+ * 「全部」三个字只在真用了全部时才成立。开着「只看收藏」时池子可能只剩 4 道，
+ * 还写「从全部 4 道候选中」就是把 4 说成了全部，读起来是错的 ——
+ * 所以按来源分两种说法：收藏里就说「收藏的」，否则说「全部」。
+ *
+ * 三维筛选（口味/分类/时段）不改这句话：那句「全部」指的是
+ * 「没有被收藏开关额外收窄的那个大盘子」，筛选条件已经在筛选条上写着了。
+ *
+ * 措辞只说事实（从 N 道里随机抽一道），不写「真正随机抽取」——
+ * 「真正」是自己的产品夸自己可信，用户并不怀疑这一点，
+ * 写了反而像在辩解什么。
+ */
+const poolTip = computed(() => {
+  const n = poolDishes.value.length
+  return onlyFavorite.value
+    ? `从收藏的 ${n} 道里随机抽一道`
+    : `从全部 ${n} 道里随机抽一道`
+})
 
 function resize(): void {
   /*
@@ -81,7 +126,7 @@ function resize(): void {
  */
 function primeWheel(): void {
   if (wheelDishes.value.length) return
-  const pool = candidates.value
+  const pool = poolDishes.value
   if (!pool.length) return
   wheelDishes.value = shuffle(pool).slice(0, 12)
 }
@@ -96,15 +141,15 @@ function primeWheel(): void {
  */
 async function spinNow(): Promise<void> {
   if (spinning.value) return
-  if (!candidates.value.length) {
+  if (!poolDishes.value.length) {
     ui.showToast('当前筛选没有候选菜品')
     return
   }
   spinning.value = true
   // 每次重转先把旧结果收起来，避免上一张卡片停留在屏幕上
   resultDish.value = null
-  const chosen = pickRandom(candidates.value) as Dish
-  const rest = shuffle(candidates.value.filter((d) => d.id !== chosen.id)).slice(0, 11)
+  const chosen = pickRandom(poolDishes.value) as Dish
+  const rest = shuffle(poolDishes.value.filter((d) => d.id !== chosen.id)).slice(0, 11)
   wheelDishes.value = shuffle([chosen, ...rest])
   await nextTick()
   const index = wheelDishes.value.findIndex((d) => d.id === chosen.id)
@@ -114,9 +159,19 @@ async function spinNow(): Promise<void> {
 function handleSpinEnd(_item: string, index: number): void {
   spinning.value = false
   hasSpun.value = true
+  /*
+   * 用 index 回查盘面，而不是把 chosen 存起来直接给。
+   *
+   * 这样拿到的一定是**盘面上真实停在指针那一格的菜**：理论上转完时
+   * wheelDishes 不该被动过，但万一有别的路径重摆了盘面，index 就会
+   * 指到另一道菜或越界。越界时宁可不弹结果，也不能弹一张对不上的卡。
+   */
   const dish = wheelDishes.value[index]
   if (dish) {
     resultDish.value = dish
+  } else {
+    // 盘面和这次转动对不上了（中途被重摆），这次结果作废，让用户重转
+    resultDish.value = null
   }
 }
 
@@ -139,6 +194,15 @@ function applyFilters(next: WheelFilters): void {
   drawerVisible.value = false
   wheelDishes.value = []
   resultDish.value = null
+  /*
+   * 兜底：把 spinning 复位。
+   *
+   * 筛选入口在转动期间已经 disabled，正常点不到这里。但抽屉可能是在开转前
+   * 就打开的（用户先开筛选、再点 GO 也能走到），或者将来有别的入口调用它 ——
+   * 一旦这里把 wheelDishes 清空、而 spinning 还停在 true，就没有任何路径
+   * 再把它置回 false，转盘按钮会永久失效。宁可让这一转作废，也不能锁死。
+   */
+  spinning.value = false
   // 候选换了就重摆一盘：盘面上出现的必须是新的候选，不能留着旧的 12 道
   primeWheel()
   hasSpun.value = false
@@ -146,9 +210,29 @@ function applyFilters(next: WheelFilters): void {
 
 function resetFilters(): void {
   filters.value = { mealTime: '', flavors: [], categories: [] }
+  // 「重置」是回到「什么条件都没有」，收藏开关也该一起关掉，
+  // 否则用户点了重置，盘面却还是只有收藏那几道，看着像没生效
+  onlyFavorite.value = false
   drawerVisible.value = false
   wheelDishes.value = []
   resultDish.value = null
+  primeWheel()
+  hasSpun.value = false
+}
+
+/**
+ * 切换「只看收藏」。
+ *
+ * 和 `applyFilters` 走同一套收尾：清盘面、收结果、复位 spinning、重摆 12 格。
+ * 抽一小段公共逻辑是因为这几个动作必须一起做 —— 少做一步就会留下
+ * 「盘面是旧池子、候选是新池子」的不一致（正是之前修过的那类 bug）。
+ */
+function toggleOnlyFavorite(): void {
+  if (spinning.value) return
+  onlyFavorite.value = !onlyFavorite.value
+  wheelDishes.value = []
+  resultDish.value = null
+  spinning.value = false
   primeWheel()
   hasSpun.value = false
 }
@@ -231,7 +315,21 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <button type="button" class="filter-bar" :class="{ 'filter-bar--on': hasFilter }" @click="drawerVisible = true">
+    <!--
+      转动期间禁掉筛选入口。
+      转盘已经按旧候选抽签并开始动画，此时改筛选会让「结果卡里的菜」和
+      「盘面下的候选」不是同一批 —— 实测能抽出一道不在当前筛选里的菜
+      （筛「香」却抽到「酸甜」的蔓越莓燕麦球）。这一转就让它转完，
+      `spinning` 一落回 false 立刻恢复可点。
+    -->
+    <button
+      type="button"
+      class="filter-bar"
+      :class="{ 'filter-bar--on': hasFilter, 'filter-bar--busy': spinning }"
+      :disabled="spinning"
+      :aria-disabled="spinning"
+      @click="drawerVisible = true"
+    >
       <span class="filter-bar__icon" aria-hidden="true">
         <svg viewBox="0 0 16 16" width="14" height="14">
           <path
@@ -248,7 +346,7 @@ onBeforeUnmount(() => {
         <span v-if="hasFilter" class="filter-bar__label">{{ filterChips.join(' · ') }}</span>
         <span v-else class="filter-bar__label">按口味、分类、食材挑一挑</span>
       </span>
-      <span class="filter-bar__count">{{ candidates.length }} 道</span>
+      <span class="filter-bar__count">{{ poolDishes.length }} 道</span>
       <!--
         箭头朝下而不是朝右：朝右是「跳到另一个页面」，而这里是就地展开抽屉，
         朝下才对得上「从这里拉出来一层」。
@@ -265,11 +363,24 @@ onBeforeUnmount(() => {
       </svg>
     </button>
 
-    <p class="pool-tip">
-      每次从全部 {{ candidates.length }} 道候选中真正随机抽取
-    </p>
+    <!--
+      「只看收藏」快捷开关，放在筛选条正下方、右对齐。
 
-    <div v-if="candidates.length" class="wheel-wrap" :class="{ 'wheel-wrap--grow': !hasSpun }">
+      为什么单独拎出来而不是塞进抽屉：抽屉里那三个维度回答的是
+      「这道菜是什么」，越勾越窄；而这个按钮换的是**池子本身** ——
+      「今天就在我收藏的菜里挑一个」。埋进抽屉要点两次才到，摆在
+      筛选区右下角一次就够，而且它带着收藏计数，顺手能看到攒了多少。
+    -->
+    <div class="fav-quick">
+      <FavoriteToggle
+        :on="onlyFavorite"
+        :count="favoriteCount"
+        :disabled="spinning"
+        @toggle="toggleOnlyFavorite"
+      />
+    </div>
+
+    <div v-if="poolDishes.length" class="wheel-wrap" :class="{ 'wheel-wrap--grow': !hasSpun }">
       <WheelCanvas
         ref="wheelRef"
         :items="wheelNames"
@@ -278,25 +389,50 @@ onBeforeUnmount(() => {
         @center-click="handleCenterClick"
       />
       <!--
-        提示语只留「怎么开始」和「会发生什么」两句。
-        早先是一句长话「转盘转一圈会停在某一格，那就是今天这一餐 —— 点中间的 GO
-        或下面的按钮都能转」：先讲结果、再讲操作，中间还夹一个破折号，
-        转盘下面这个位置根本没人读得完；而且「下面的按钮」当时并不存在
-        （「再转一次」要转完才出现）。
+        转盘下面这一块是「说明信息位」，三行属于**同一组**。
+        所以它们共用一个 .wheel-hint 容器、同一套行距，不是三段各自带 margin
+        的独立元素 —— 之前 .pool-tip 自己写 `margin: 10px 0 2px` 挂在外面，
+        和上一行之间空出一大截，看着像另一条信息。
+
+        顺序：池子说明 → 怎么开始 → 会发生什么。
+        先交代「这话是怎么来的」（从 888 道里抽一道），
+        再说「怎么让它转」和「停在哪格就吃哪道」——因果在前，操作在后。
       -->
-      <div v-if="!hasSpun" class="wheel-hint">
-        <p class="wheel-hint__main">点中间的 <b>GO</b> 开始</p>
-        <p class="wheel-hint__sub">转盘停下是哪一格，今天就吃哪道</p>
+      <div class="wheel-hint">
+        <!--
+          候选池说明：描述的是「转盘背后的池子有多大」。
+          文案跟着池子的来源走：开了「只看收藏」就说收藏，
+          否则才说「全部」—— 收藏 4 道时若还写「从全部 4 道里抽」，
+          把 4 说成全部，就是错的。
+        -->
+        <p class="wheel-hint__pool">{{ poolTip }}</p>
+
+        <template v-if="!hasSpun">
+          <p class="wheel-hint__main">点中间的 <b>GO</b> 开始</p>
+          <p class="wheel-hint__sub">转盘停下是哪一格，今天就吃哪道</p>
+        </template>
+        <button v-else type="button" class="btn btn--primary btn--block spin-again" @click="spinNow">
+          再转一次
+        </button>
       </div>
-      <button v-else type="button" class="btn btn--primary btn--block spin-again" @click="spinNow">
-        再转一次
-      </button>
     </div>
     <div v-else class="card empty">
       <div class="empty__icon">🍽️</div>
-      <p>当前筛选条件下没有候选菜品</p>
+      <!--
+        空池要说清是哪一种空法。
+        开着「只看收藏」但一道都没收藏时，标准文案「当前筛选条件下没有候选菜品」
+        会让人去抽屉里翻口味/分类，可真正的原因是收藏是空的 ——
+        所以这里分开说，并且给一句「怎么才会有」。
+      -->
+      <template v-if="onlyFavorite">
+        <p>收藏里还没有能抽的菜</p>
+        <p class="small">在菜谱页点卡片右上角的星，就能把菜收进来</p>
+      </template>
+      <template v-else>
+        <p>当前筛选条件下没有候选菜品</p>
+      </template>
       <button type="button" class="btn btn--soft btn--sm" style="margin-top: 12px" @click="resetFilters">
-        重置筛选
+        {{ onlyFavorite ? '看全部菜品' : '重置筛选' }}
       </button>
     </div>
 
@@ -488,6 +624,18 @@ onBeforeUnmount(() => {
   transform: scale(0.99);
 }
 
+/*
+ * 转动期间：整条变灰、去掉按压反馈、光标改成禁用。
+ * 不只是 disabled 掉点击 —— 得让用户看得出「现在不能改」，
+ * 否则点了没反应会以为是卡住了。
+ */
+.filter-bar--busy,
+.filter-bar--busy:active {
+  transform: none;
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .filter-bar--on {
   border-color: rgba(201, 62, 96, 0.3);
   background: linear-gradient(135deg, #fff 0%, #fff5f8 100%);
@@ -551,11 +699,21 @@ onBeforeUnmount(() => {
   color: var(--muted);
 }
 
-.pool-tip {
-  font-size: 12px;
-  color: var(--muted);
-  text-align: center;
-  margin: 10px 0 2px;
+/*
+ * 「只看收藏」快捷开关的**位置**。
+ *
+ * 右对齐、贴着筛选条下沿 6px：它属于筛选区这一块，但不是筛选条的一部分
+ * （筛选条点开抽屉，它直接换池子），所以不并进那一行，
+ * 而是缩到右下角当附属动作 —— 拇指够得到，又不抢筛选条的主位置。
+ *
+ * 按钮本身的样子（大小、星形、计数徽标、禁用态）全在
+ * `components/FavoriteToggle.vue` 里，和菜谱页那个是同一个组件 ——
+ * 页面只负责「摆在哪」，不重复定义长什么样。
+ */
+.fav-quick {
+  display: flex;
+  justify-content: flex-end;
+  margin: 6px 0 0;
 }
 
 .wheel-wrap {
@@ -582,10 +740,34 @@ onBeforeUnmount(() => {
   margin-top: 4px;
 }
 
-/* 主句是「动作」，加大加粗；副句是「结果」，弱化成一行小字。
-   两句分工，比一句长话更好扫。 */
+/*
+ * 转盘底下这三行是同一组说明，**字号统一 13px**。
+ *
+ * 层次不靠字号大小，靠字重和颜色：
+ *   主句（点 GO 开始）—— 13px / 600 / 深色 + GO 加重
+ *   池子说明、结果说明 —— 13px / 常规 / 浅灰
+ *
+ * 之前是 14 / 12 / 12 三档，同一组话被拆成三种大小，
+ * 一眼看过去像三条不相干的注释，还会让人以为后面两行是免责小字。
+ */
+.wheel-hint__main,
+.wheel-hint__sub,
+.wheel-hint__pool {
+  font-size: 13px;
+}
+
+/* 主句是「动作」，靠加重和深色跳出来，不靠放大字号。 */
 .wheel-hint__main {
-  font-size: 14px;
+  /*
+   * 上边距给在主句身上，而不是池子说明的下边距上。
+   *
+   * 这样两种状态天然各归各的：没转过时是「池子说明 → 主句」（6px 由这里给），
+   * 转过之后是「池子说明 → 再转一次按钮」（按钮自带 10px），
+   * 不会出现两个 margin 叠成 16px 的情况，也就不需要 :has() 那种
+   * 旧机型会整条忽略的选择器。
+   */
+  margin-top: 6px;
+  font-weight: 600;
   color: var(--ink-soft);
 }
 
@@ -594,11 +776,22 @@ onBeforeUnmount(() => {
   color: var(--primary-dark);
 }
 
-.wheel-hint__sub {
-  margin-top: 2px;
-  font-size: 12px;
+/* 另外两行是补充说明：同一字号，只用颜色退到后面 */
+.wheel-hint__sub,
+.wheel-hint__pool {
   color: var(--muted);
 }
+
+/* 主句之后的副句，紧贴上一行 */
+.wheel-hint__sub {
+  margin-top: 2px;
+}
+
+/*
+ * 第一行（池子说明）什么都不用加，它上面的间距由 .wheel-hint 的 margin-top 管。
+ * 但转过之后池子说明下面接的是「再转一次」按钮，那是实心块，
+ * 2px 太挤，所以按钮自己带 8px 上边距。
+ */
 
 .spin-again {
   /* .btn 是 inline-flex（行内级盒子），margin: auto 对行内级盒子不生效，

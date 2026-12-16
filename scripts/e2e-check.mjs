@@ -77,7 +77,16 @@ await page.goto(BASE + '/', { waitUntil: 'networkidle' })
 await page.waitForSelector('.wheel-wrap canvas', { timeout: 15000 })
 await page.waitForTimeout(600)
 const candidateText = await page.locator('body').innerText()
-const candidateMatch = candidateText.match(/每次从全部\s*(\d+)\s*道候选中真正随机抽取/)
+/*
+ * 文案断言跟着 UI 走：转盘底下那行现在是「从全部 N 道里随机抽一道」。
+ * 原来的「每次从全部 N 道候选中真正随机抽取」已经改掉了
+ * （「真正」是产品自夸，删掉更自然）。
+ *
+ * 正则同时兼容「收藏的」：开着「只看收藏」时那行会变成
+ * 「从收藏的 N 道里随机抽一道」。默认态是全部，但写成两种都认，
+ * 将来在这条路径上加收藏态检查也不用再改。
+ */
+const candidateMatch = candidateText.match(/从(?:全部|收藏的)\s*(\d+)\s*道(?:里|候选中)随机抽(?:一道|取)/)
 check('转盘页展示候选数量文案', Boolean(candidateMatch), candidateText.slice(0, 200))
 const poolCount = candidateMatch ? Number(candidateMatch[1]) : 0
 check('候选池 ≥ 60', poolCount >= 60, `count=${poolCount}`)
