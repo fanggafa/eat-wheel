@@ -64,7 +64,7 @@ defineEmits<{ click: [] }>()
 
 .fav--flat.favbtn--on {
   border-color: transparent;
-  background: linear-gradient(135deg, #ff9db4, var(--primary));
+  background: var(--accent-fill);
   color: #fff;
 }
 </style>

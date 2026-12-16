@@ -546,7 +546,11 @@ onMounted(() => {
 .favtoggle__star {
   font-size: 13px;
   line-height: 1;
-  color: rgba(201, 62, 96, 0.32);
+  /* 原先写的是 rgba(201, 62, 96, 0.32)，压白底实测 **1.60:1** —— 
+     这颗星是「只看收藏」这个筛选的唯一图标提示，淡到几乎看不见。
+     装饰性图标也应有 3:1；改用 #d0607c（3.72:1），既保留「未激活」的轻，
+     又不至于在千元机上完全消失。 */
+  color: #d0607c;
   transition: color 0.15s ease;
 }
 
@@ -562,9 +566,9 @@ onMounted(() => {
 
 .favtoggle--on {
   border-color: transparent;
-  background: linear-gradient(135deg, #ff8fab, #e8547c);
+  background: var(--accent-fill);
   color: #fff;
-  box-shadow: 0 4px 12px rgba(232, 84, 124, 0.32);
+  box-shadow: 0 4px 12px rgba(163, 44, 72, 0.28);
 }
 
 .favtoggle--on .favtoggle__star {
@@ -720,7 +724,7 @@ onMounted(() => {
 }
 
 .chip--open {
-  background: var(--primary);
+  background: var(--accent-fill);
   color: #fff;
 }
 

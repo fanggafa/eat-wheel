@@ -12,6 +12,23 @@
   --primary: #c93e60;
   --primary-dark: #a02c48;
   --primary-soft: #ffe8ee;
+  /*
+   * 「选中 / 已生效」的统一填充。
+   *
+   * 之前这是散在 5 个文件里的 5 个粉：#ff9db4 / #ff8fab / #f7a8bd / #e8547c / #fd?…
+   * 同一个「已收藏」在菜谱页、食材页、转盘结果卡上颜色都不一样。
+   * 更糟的是渐变浅端压白字只有 **1.96:1** —— 白星落在 #ff9db4 那一侧几乎看不见，
+   * 用户说的「颜色好丑」量下来就是这个。
+   *
+   * 现在收成一组：浅端 #c33c5d（白字 5.09:1）、深端 --primary-dark（7.12:1）。
+   * 两端都过 AA，且倍差 1.40 —— 小圆钮上不会出现「一半清楚一半糊掉」。
+   * check:palette 断言两端各一条。
+   */
+  --accent-hi: #c33c5d;
+  --accent-lo: #a02c48;
+  --accent-fill: linear-gradient(135deg, var(--accent-hi) 0%, var(--accent-lo) 100%);
+  /* 未选中 / 未生效的中性填充，压 --ink-soft 有 7.38:1 */
+  --neutral-fill: #fdf1f4;
 
   /* —— 六色马卡龙（浅糖果底 + 同族深墨字，成对使用） */
   --candy-berry: #f9b9c8;
@@ -436,7 +453,7 @@ ul {
   padding: 0;
   border-radius: 50%;
   border: 1px solid rgba(201, 62, 96, 0.22);
-  background: var(--fill);
+  background: var(--neutral-fill);
   color: var(--primary);
   font-size: 16px;
   line-height: 1;
@@ -449,7 +466,7 @@ ul {
 
 .favbtn--on {
   border-color: transparent;
-  background: linear-gradient(135deg, #ff9db4, var(--primary));
+  background: var(--accent-fill);
   color: #fff;
 }
 

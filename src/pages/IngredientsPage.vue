@@ -491,7 +491,7 @@ onMounted(() => {
 /* 选中的大类用实心主色。它是这一页范围最大的锚点，
    留在浅底上会和下面左栏的选中项抢注意力。 */
 .cats__item--active {
-  background: var(--primary);
+  background: var(--accent-fill);
   border-color: transparent;
   color: #fff;
   font-weight: 700;
@@ -739,7 +739,7 @@ onMounted(() => {
 
 .recipe--featured .fav.favbtn--on {
   border-color: transparent;
-  background: linear-gradient(135deg, #ff9db4, var(--primary));
+  background: var(--accent-fill);
   color: #fff;
 }
 

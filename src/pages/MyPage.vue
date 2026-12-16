@@ -174,14 +174,21 @@ const favoriteRatio = computed(() => {
   background: linear-gradient(150deg, #f2fbf6 0%, #ffffff 72%);
 }
 
-/* 右上角的淡图标：只做「这是哪一类」的提示，不抢数字的注意力 */
+/*
+ * 右上角的淡图标：只做「这是哪一类」的提示，不抢数字的注意力。
+ *
+ * 它是 aria-hidden 的纯装饰，WCAG 不为装饰要求对比度 —— 但 opacity 0.28
+ * 压在白卡上实测只有 **1.50:1**，已经低到不是「淡」而是「脏」：
+ * 缩略图上看着像卡面有一块没擦干净的印子。改成 0.5（2.12:1），
+ * 仍然是全场最弱的元素，但「它是一颗星」这件事看得出来。
+ */
 .stat__icon {
   position: absolute;
   top: 10px;
   right: 12px;
   font-size: 15px;
   color: var(--primary);
-  opacity: 0.28;
+  opacity: 0.5;
   line-height: 1;
 }
 
@@ -248,7 +255,7 @@ const favoriteRatio = computed(() => {
   display: block;
   height: 100%;
   border-radius: 99px;
-  background: linear-gradient(90deg, #f7a8bd, var(--primary));
+  background: var(--accent-fill);
   transition: width 0.3s ease;
 }
 

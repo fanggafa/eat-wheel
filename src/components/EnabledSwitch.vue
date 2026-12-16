@@ -101,7 +101,7 @@ function flip(): void {
   height: 34px;
   padding: 0;
   border-radius: 50%;
-  background: var(--seg-fill);
+  background: var(--neutral-fill);
   color: var(--ink-soft);
   /* 25px 的圆里放两个字：内接方框约 24px，两字 21px —— 刚好一行，
      再大就顶到弧线上，视觉上「撑满」了圆。 */
@@ -125,7 +125,7 @@ function flip(): void {
 
 /* 启用态：实心深粉 + 白字 —— 和收藏星的 `.favbtn--on` 是同一个「填满」语义 */
 .seg--on {
-  background: var(--primary);
+  background: var(--accent-fill);
   color: #fff;
   border-color: transparent;
 }
@@ -142,7 +142,7 @@ function flip(): void {
 }
 
 .seg--flat.seg--on {
-  background: var(--primary);
+  background: var(--accent-fill);
   color: #fff;
   border-color: transparent;
 }
