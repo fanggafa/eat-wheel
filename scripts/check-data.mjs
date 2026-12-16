@@ -258,17 +258,25 @@ else fail('seed.ts 里又出现了 SEED_TUPLES，数据又分叉成两份')
 // 图标是菜名算出来的（keyword → emoji），不是存库的字段，所以新增菜品不会自动带图标：
 // 关键词没命中就会落到 🍽️ 兜底，一屏菜谱里十几张一样的灰盘子。
 // 这里逐道跑一遍真实函数，任何一道掉到兜底就报出来是哪个词漏了。
+//
+// 为什么要在内存里转译而不是直接 `import('../src/utils/dish-icon.ts')`：
+// Node 22.6+ 才有原生 TS 加载（且要 flag），Node 20 直接报 ERR_UNKNOWN_FILE_EXTENSION。
+// CI 矩阵跑 20.x 与 22.x，直接 import 会在 20.x 上挂掉，而本地 Node 24 看不出问题。
+// 用 typescript 的 transpileModule 转一遍最稳 —— 不手写正则剥类型（那样遇到泛型、
+// 字符串里的 `//` 就会错），转完走 data: URL 加载。
 {
-  const { FALLBACK_ICON, dishIcon } = await import('../src/utils/dish-icon.ts')
-  const fallback = rows.filter((r) => {
-    const tags = r.ingredients.split('/').map((s) => s.trim()).filter(Boolean)
-    return dishIcon(r.name, tags) === FALLBACK_ICON
-  })
+  const { ModuleKind, ScriptTarget, transpileModule } = await import('typescript')
+  const src = read('src/utils/dish-icon.ts')
+  const js = transpileModule(src, {
+    compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2020 },
+  }).outputText
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`)
+  const { FALLBACK_ICON, dishIcon } = mod
+
+  const iconOf = (r) => dishIcon(r.name, r.ingredients.split('/').map((s) => s.trim()))
+  const fallback = rows.filter((r) => iconOf(r) === FALLBACK_ICON)
   if (!fallback.length) {
-    const icons = new Set(
-      rows.map((r) => dishIcon(r.name, r.ingredients.split('/').map((s) => s.trim()))),
-    )
-    ok(`每道菜都有专属图标（${rows.length} 道 / ${icons.size} 种）`)
+    ok(`每道菜都有专属图标（${rows.length} 道 / ${new Set(rows.map(iconOf)).size} 种）`)
   } else {
     fail(`这些菜落到兜底图标 ${FALLBACK_ICON}：${fallback.slice(0, 10).map((r) => r.name).join('、')}`)
   }
