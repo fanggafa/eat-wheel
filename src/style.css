@@ -318,6 +318,31 @@ ul {
   font-weight: 700;
 }
 
+/*
+ * 「白底 + 淡粉描边」变体：用在**本身已经是浅糖果底**的容器里。
+ *
+ * 默认 `.chip` 是 `--chip-fill` 实心粉块，直接排一排会糊成一条粉带、
+ * 看不出是几个独立可点项。换成白底 + 极淡粉边就有呼吸感 ——
+ * 界面上靠**描边**而不是靠**色块**划分边界，这是食材页和菜谱页筛选
+ * 现在共用的长相。
+ *
+ * 抽成全局类是因为两页各写过一遍（`.pane .chip` 和 `.filters__chips .chip`），
+ * 值一模一样，还各自要再补一条选中态去压优先级 —— 同一个外观三处维护，
+ * 改一次就会漏两处。
+ *
+ * 选中态必须连着写：白底 + 淡粉边的未选中态和选中态只差一层底色，
+ * 不把描边一起加深，选中就只剩字色一个信号，几乎看不出来。
+ */
+.chip--outline {
+  background: var(--card);
+  border-color: rgba(249, 185, 200, 0.5);
+}
+
+.chip--outline.chip--active {
+  background: var(--primary-soft);
+  border-color: rgba(201, 62, 96, 0.35);
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;

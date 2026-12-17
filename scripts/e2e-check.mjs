@@ -1440,7 +1440,9 @@ check(
  *
  * 用户原话「这红框一块占了好多高度」：改之前是统计条两行 (39px)
  * 加两行「标签独占一行 + chips」各 48px，整块 156px，首卡被顶到 y=316。
- * 现在统计压成一行、标签与 chips 并排，390px 宽下整块 102px。
+ * 现在统计压成一行、标签与 chips 并排，390px 宽下整块 114px。
+ * （1.13.6 把 chip 从 28px 抬到 34px 换掉了拥挤感，整块从 102 → 114px，
+ *  仍在 120px 以内；360px 宽下同样是 114px，没有因为加高而折行。）
  * 卡 120px 上限，防止以后谁往这块里加东西又把它顶回去。
  */
 {
@@ -1453,6 +1455,71 @@ check(
     }),
   )
   check('两行 chips 各自排成一行（没折行）', rowWraps.every((w) => !w), rowWraps.join(','))
+}
+
+/*
+ * 菜谱页筛选 chip 必须和食材页是同一套外观（白底 + 淡粉描边 + 选中粉底）。
+ *
+ * 用户原话「菜谱也的筛选好丑，食材那个好看」：两页本来各写一套 ——
+ * 菜谱页是 `--chip-fill` 实心粉块连成一排、看不出边界，食材页是白底淡边。
+ * 现在共用全局 `.chip--outline`。这里锁住那条共享类真的挂上去了：
+ * 不锁的话谁把 class 拿掉，页面只是「看着变丑」，测试还是全绿。
+ */
+{
+  const chipSkin = await page.evaluate(() => {
+    const normal = document.querySelector('.filters__chips .chip--outline:not(.chip--active)')
+    const active = document.querySelector('.filters__chips .chip--outline.chip--active')
+    const more = document.querySelector('.chip--more')
+    if (!normal || !active) return null
+    const bg = (el) => getComputedStyle(el).backgroundColor
+    return {
+      hasClass: !!normal,
+      normalBg: bg(normal),
+      normalBorder: getComputedStyle(normal).borderTopColor,
+      activeBg: bg(active),
+      moreBg: more ? bg(more) : null,
+    }
+  })
+  check('菜谱页筛选 chip 用白底（不是实心粉块）', chipSkin?.normalBg === 'rgb(255, 255, 255)', chipSkin?.normalBg)
+  check(
+    '筛选 chip 有淡粉描边',
+    /rgba\(249, 185, 200/.test(chipSkin?.normalBorder || ''),
+    chipSkin?.normalBorder,
+  )
+  check('筛选 chip 选中态是粉底', chipSkin?.activeBg === 'rgb(255, 232, 238)', chipSkin?.activeBg)
+  // 「更多」是开关不是选项，必须留在浅粉底上，不能跟着变白
+  check('「更多」按钮仍是浅粉底', chipSkin?.moreBg === 'rgb(255, 232, 238)', chipSkin?.moreBg)
+
+  // 食材页用的是同一条共享类 —— 两页一套逻辑，不是各写一遍
+  await page.goto(BASE + '/#/ingredients', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(1200)
+  const ingUsesShared = await page.evaluate(() => {
+    const chips = [...document.querySelectorAll('.pane .chip')]
+    if (!chips.length) return { total: 0, shared: 0 }
+    return {
+      total: chips.length,
+      shared: chips.filter((c) => c.classList.contains('chip--outline')).length,
+      bg: getComputedStyle(chips[0]).backgroundColor,
+    }
+  })
+  check(
+    '食材页 chip 也走同一条 .chip--outline',
+    ingUsesShared.total > 0 && ingUsesShared.shared === ingUsesShared.total,
+    `${ingUsesShared.shared}/${ingUsesShared.total}`,
+  )
+  // 食材页选中态曾经被 `.pane .chip` 的白底盖掉，锁住它真有底色
+  await page.locator('.pane .chip').first().click()
+  await page.waitForTimeout(300)
+  const ingActiveBg = await page.evaluate(() => {
+    const el = document.querySelector('.pane .chip--active')
+    return el ? getComputedStyle(el).backgroundColor : null
+  })
+  check('食材页选中食材有粉底（不是只剩字色）', ingActiveBg === 'rgb(255, 232, 238)', ingActiveBg)
+  await page.locator('.pane .chip').first().click()
+  await page.waitForTimeout(200)
+
+  await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(900)
 }
 
 /*

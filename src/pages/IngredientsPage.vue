@@ -306,7 +306,7 @@ onMounted(() => {
                 v-for="item in items"
                 :key="item"
                 type="button"
-                class="chip"
+                class="chip chip--outline"
                 :class="{ 'chip--active': selected.includes(item) }"
                 :aria-pressed="selected.includes(item)"
                 @click="toggleIngredient(item)"
@@ -720,14 +720,14 @@ onMounted(() => {
   min-height: 36px;
   padding: 5px 6px;
   font-size: 13px;
-  /* 外层已经是浅糖果底，chip 用白底才分得出来；
-     选中态仍走全局 .chip--active（树莓软底），不会被这条盖掉。 */
-  background: var(--card);
-  /* 白卡落在浅粉底上会糊，给一层极淡的粉边把格子框出来 */
-  border-color: rgba(249, 185, 200, 0.5);
   /* 长食材名（千页豆腐）折行也别顶出格子 */
   overflow-wrap: anywhere;
   line-height: 1.25;
+  /*
+   * 白底 + 淡粉描边（含选中态）在全局 `.chip--outline`，
+   * 这里只管这个格子自己的尺寸 —— 那种「同一个外观几处各写一遍」
+   * 的老毛病不再重复。
+   */
 }
 
 /*

@@ -232,7 +232,7 @@ onMounted(() => {
           <div class="filters__chips">
             <button
               type="button"
-              class="chip chip--reset"
+              class="chip chip--outline chip--reset"
               :class="{ 'chip--active': !category }"
               @click="category = ''"
             >
@@ -242,7 +242,7 @@ onMounted(() => {
               v-for="c in categoryCommon"
               :key="c"
               type="button"
-              class="chip"
+              class="chip chip--outline"
               :class="{ 'chip--active': category === c }"
               :aria-pressed="category === c"
               @click="category = category === c ? '' : c"
@@ -266,7 +266,7 @@ onMounted(() => {
               v-for="c in categoryRest"
               :key="c"
               type="button"
-              class="chip"
+              class="chip chip--outline"
               :class="{ 'chip--active': category === c }"
               :aria-pressed="category === c"
               @click="category = category === c ? '' : c"
@@ -283,7 +283,7 @@ onMounted(() => {
           <div class="filters__chips">
             <button
               type="button"
-              class="chip chip--reset"
+              class="chip chip--outline chip--reset"
               :class="{ 'chip--active': !flavor }"
               @click="flavor = ''"
             >
@@ -293,7 +293,7 @@ onMounted(() => {
               v-for="f in flavorCommon"
               :key="f"
               type="button"
-              class="chip"
+              class="chip chip--outline"
               :class="{ 'chip--active': flavor === f }"
               :aria-pressed="flavor === f"
               @click="flavor = flavor === f ? '' : f"
@@ -317,7 +317,7 @@ onMounted(() => {
               v-for="f in flavorRest"
               :key="f"
               type="button"
-              class="chip"
+              class="chip chip--outline"
               :class="{ 'chip--active': flavor === f }"
               :aria-pressed="flavor === f"
               @click="flavor = flavor === f ? '' : f"
@@ -561,11 +561,11 @@ onMounted(() => {
 .filters__row {
   display: flex;
   /*
-   * 顶部对齐 + 标签 28px 行高（正好等于 chip 高度）。
+   * 顶部对齐 + 标签 34px 行高（= chip 高度，见 .filters__chips .chip）。
    *
    * 用 `align-items: center` 更省事，但只在未展开时成立：点开「更多」后
-   * chips 变两行 62px，居中的标签会飘到两行中间，读者分不清它管哪一行。
-   * 钉子行高之后，两种情况标签都和第一行 chip 垂直居中。
+   * chips 变两行，居中的标签会飘到两行中间，读者分不清它管哪一行。
+   * 钉住行高之后，两种情况标签都和第一行 chip 垂直居中。
    */
   align-items: flex-start;
   gap: 8px;
@@ -586,8 +586,8 @@ onMounted(() => {
   font-size: 12px;
   font-weight: 700;
   color: var(--muted);
-  /* 28px = chip 高度，让两字标签和第一行 chip 垂直居中（见 .filters__row） */
-  line-height: 28px;
+  /* 34px = chip 高度，让两字标签和第一行 chip 垂直居中（见 .filters__row） */
+  line-height: 34px;
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -622,32 +622,39 @@ onMounted(() => {
   }
 }
 
+/*
+ * 筛选 chip 的**尺寸**（外观走全局 `.chip--outline`）。
+ *
+ * 改之前这两行是七个 `--chip-fill`（#fadbe4）实心粉块连着排，没有任何间隙感 ——
+ * 一整排糊成一条粉带，看不出是七个独立的可点项，和食材页那种
+ * 「白底 + 淡粉描边、圆润透气」的观感差得很远。现在两页共用 `.chip--outline`。
+ *
+ * 高度 28 → 34px：28px 是上一版为了塞进一行压出来的，文字上下只剩 8px，
+ * 看着又扁又挤。34px 接近食材页的 36px，而 360px 宽下整块仍只有 114px
+ * （e2e 卡的是 ≤120px，还有 6px 余量）。
+ *
+ * **宽度一个像素都没动**（font-size 12px + padding 0 8px 原样保留）。
+ * 这不是偷懒：这一行要同时装下两字标签 + 全部 chips，实测 360px 宽下
+ * 余量正好是 0px（需 294 / 可用 294），字号 13px 或内边距 10px 都会
+ * 让「面粉」那行折成两行、整块从 114px 涨到 150px+。
+ * 高度可以加（不影响横向排布），宽度一点都不能加。
+ */
 .filters__chips .chip {
-  height: 28px;
-  /*
-   * 左右 8px 而不是 10px。
-   *
-   * 标签从独占一行改成并排之后，这一行要同时装下「分类/口味」+ 全部 chips：
-   * 390px 宽下 10px 内边距正好能排（346 / 350 ≤ 358），但 360px 宽只有 328px 可用，
-   * 「24 + 8 + 314 = 346」就折行了 —— 实测那一档会从 156px 反而涨到 170px。
-   * 收到 8px 后 chips 从 314 变 290，360px 下正好排进一行。
-   */
+  height: 34px;
   padding: 0 8px;
   font-size: 12px;
 }
 
 /*
  * 「不限」用中性字色，避免和右边一排具体选项抢注意力。
- * 字色不能是 --muted：它在加深后的 --chip-fill 上只有 3.9:1，够不着 4.5。
- * 用 --ink-soft 就回到 6.3:1，权重仍然比选中态低（选中是实心粉 + 白色描边）。
+ * 字色不能是 --muted：它在浅粉底上只有 3.9:1，够不着 4.5。
+ * 用 --ink-soft 就回到 8.1:1（白底），权重仍然比选中态低。
+ *
+ * 选中态的粉底 + 深粉字 + 加深描边已由全局 `.chip--outline.chip--active` 负责，
+ * 这里只留「未选中时字色要比别人淡」这一件事。
  */
 .chip--reset {
   color: var(--ink-soft);
-}
-
-.chip--reset.chip--active {
-  background: var(--primary-soft);
-  color: var(--primary-dark);
 }
 
 /*
@@ -655,21 +662,29 @@ onMounted(() => {
  *
  * 早先是虚线描边 + 粉字：虚线在实色 chip 堆里像「这里还缺一块」，
  * 和旁边圆润的糖果 chip 完全不是一套语言。现在改成浅粉实底、
- * 无描边、字重 700，跟 chip 同高但一眼能看出层级不同。
+ * 字重 700，跟 chip 同高但一眼能看出层级不同。
  */
 /*
  * 「更多」只是一个箭头按钮。
  *
  * 早先写作「更多 8 ⌄」：占 69~76px，正好把一行里最后那点空间吃光，
  * 逼得后面的选项换行；而「更多」本身不是筛选项，带上文案还容易被当成
- * 一个叫「更多 8」的选项。缩成一个 28×28 的圆角方块之后，
+ * 一个叫「更多 8」的选项。缩成一个 30px 宽、与 chip 同高的圆角方块之后，
  * 一行能多放一个真选项，它的角色也一眼就看懂了。
+ *
+ * 高度必须跟着 chip 走（34px）：早先写死 28px，chip 加高之后它会矮一截、
+ * 顶部对齐后下半截空着，看着像没对齐。
+ *
+ * 它是**开关不是选项**，所以不带 `.chip--outline`（那意味着白底）——
+ * 留在一排白卡里当场就分不出哪个是筛选、哪个是展开。
+ * 浅粉底 + 主题色字正好和 `.chip__arrow` 的层级对上。
  */
 .chip--more {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 30px;
+  height: 34px;
   padding: 0;
   border-color: transparent;
   background: var(--primary-soft);
@@ -680,7 +695,8 @@ onMounted(() => {
   transform: scale(0.96);
 }
 
-.chip--open {
+/* 展开时变成实心主题色，和「已展开」这个状态对应 */
+.chip--more.chip--open {
   background: var(--accent-fill);
   color: var(--accent-ink);
 }
