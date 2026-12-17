@@ -171,21 +171,23 @@ onMounted(() => {
             <template v-if="onlyFavorite">收藏</template>
             <template v-if="onlyDisabled">已停用</template>
           </span>
+          <span class="resultbar__sep" aria-hidden="true">·</span>
           <!--
             启停计数（1.9.5 从候选池迁来）。
 
             候选池页删掉时这个数字一起消失了，用户的原话是
             「候选池去掉后，那个启停计数的功能没挪到菜谱页，修一下」。
 
-            写法上两个数都给：只说「停用 2 道」看不出基数，
-            只说「542 道」看不出有几道被关掉了。全启用时说「全部启用」，
-            比「停用 0 道」更像一句人话。
+            全启用时只说「全部启用」—— 早先写的是「888 道全部启用」，
+            而左边那句已经说了「共 888 道」，同一个数字在 39px 里出现两次，
+            既占掉一整行又读着重复。停用时两个数都给：
+            只说「停用 2 道」看不出基数，只说「886 道」看不出有几道被关掉了。
           -->
           <span class="resultbar__state">
             <template v-if="disabledCount">
               能转 {{ enabledCount }} 道 · 停用 {{ disabledCount }} 道
             </template>
-            <template v-else>{{ totalCount }} 道全部启用</template>
+            <template v-else>全部启用</template>
           </span>
         </div>
 
@@ -220,7 +222,7 @@ onMounted(() => {
       </div>
 
       <div class="filters__row">
-        <span class="filters__label">菜品分类</span>
+        <span class="filters__label">分类</span>
         <div class="filters__body">
           <div class="filters__chips">
             <button
@@ -425,11 +427,17 @@ onMounted(() => {
  * 现在统一走 `SearchBox.vue`。
  */
 
+/*
+ * 筛选区：统计条 + 两行筛选。
+ *
+ * 「共 N 道」和启停状态合并成一行里的两段，不再各占一行 ——
+ * 见 `.resultbar__left` 的注释。
+ */
 .filters {
   margin-top: 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 /*
@@ -446,29 +454,37 @@ onMounted(() => {
 }
 
 /*
- * 左侧：一行计数 + 一行启停状态。
+ * 左侧：一行计数 + 一句启停状态，用「·」隔开。
  *
- * 两行而不是一行，是因为加起来放不进 390px 的一行：
- * 「共 542 道」约 62px、「能转 540 道 · 停用 2 道」约 132px、
- * 两枚开关各约 92px 和 74px，合计 360px + 三个间距 = 390px 以上，
- * 一定会折行，而且折出来的第二行只挂一枚开关，很难看。
+ * 早先这里竖着两行（计数 21px + 状态 15px + 3px 间距 = 39px）。
+ * 用户说这块占太多高度后并成一行：去掉重复的数字之后，
+ * 「共 888 道 · 全部启用」约 130px，右边两枚开关最宽约 174px，
+ * 加上 10px 间距仍在 358px 内，不需要折行。
  */
 .resultbar__left {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: baseline;
+  gap: 6px;
   min-width: 0;
+  flex-wrap: wrap;
 }
 
 .resultbar__count {
   font-size: 12px;
   color: var(--muted);
+  white-space: nowrap;
 }
 
 .resultbar__count strong {
   font-size: 14px;
   color: var(--primary);
   font-weight: 800;
+}
+
+/* 分隔点：纯装饰，读屏跳过（见模板上的 aria-hidden） */
+.resultbar__sep {
+  color: var(--muted);
+  opacity: 0.55;
 }
 
 /*
@@ -563,25 +579,50 @@ onMounted(() => {
 }
 
 /*
- * 一组筛选 = 标题一行 + 选项一行。
+ * 一组筛选 = 一行：短标签 + chips。
  *
- * 早先是「左边固定 50px 标签列 + 右边 chips 换行」：标签列白白吃掉 50px，
- * 剩下的 300px 塞不下「5 个常用 chip + 更多 8」，于是「更多」永远掉到第二行，
- * 两组筛选各拖一条尾巴，看着像没对齐的补丁。
- * 标签移到上方独占一行后，chips 拿到整行 348px，两组都能一行排完，
- * 总高度还比原来（标签列 + 两行 chips）更矮。
+ * 这段布局改过三轮，每一轮都是被同一件事逼的 —— 「更多」掉到第二行：
+ * - 最早是「左边 50px 标签列 + 右边 chips」：标签列白吃 50px，
+ *   只剩 300px，塞不下「5 个 chip + 更多」，两组各拖一条尾巴。
+ * - 1.9.x 改成标签独占一行、chips 拿满 348px，两行都不折了，
+ *   但两组各多出一个 14px 标签行 + 6px 间距，整块 156px。
+ * - 1.13.3 折回并排，靠两件事同时成立才不折行：
+ *   标签缩到两字（24px，见下方 .filters__label 注释）、
+ *   chip 内边距从 10px 收到 8px（见 .filters__chips .chip）。
+ *   两个条件缺一个就会退回第二行 —— 改这里任何一项都先量宽度。
  */
 .filters__row {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  /*
+   * 顶部对齐 + 标签 28px 行高（正好等于 chip 高度）。
+   *
+   * 用 `align-items: center` 更省事，但只在未展开时成立：点开「更多」后
+   * chips 变两行 62px，居中的标签会飘到两行中间，读者分不清它管哪一行。
+   * 钉子行高之后，两种情况标签都和第一行 chip 垂直居中。
+   */
+  align-items: flex-start;
+  gap: 8px;
 }
 
+/*
+ * 标签和 chips 并排，不再独占一行。
+ *
+ * 早先是「标签占一行、chips 占一行」，每行 48px；两行就吃掉 96px，
+ * 加上统计条 39px，整块 156px —— 用户原话「这红框一块占了好多高度」。
+ *
+ * 并排的前提是标签够短：390px 宽下每行可用 358px，
+ * 「分类 + chips 314px + 8px 间距」= 346px、「口味 + 318 + 8」= 350px，都放得下；
+ * 而原来的「菜品分类」（48px）会撑到 370px 超出 12px。
+ * 所以下面的文案必须是两字 —— 改回四字会立刻把 chips 挤到第二行。
+ */
 .filters__label {
   font-size: 12px;
   font-weight: 700;
   color: var(--muted);
-  line-height: 1.2;
+  /* 28px = chip 高度，让两字标签和第一行 chip 垂直居中（见 .filters__row） */
+  line-height: 28px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .filters__body {
@@ -616,7 +657,15 @@ onMounted(() => {
 
 .filters__chips .chip {
   height: 28px;
-  padding: 0 10px;
+  /*
+   * 左右 8px 而不是 10px。
+   *
+   * 标签从独占一行改成并排之后，这一行要同时装下「分类/口味」+ 全部 chips：
+   * 390px 宽下 10px 内边距正好能排（346 / 350 ≤ 358），但 360px 宽只有 328px 可用，
+   * 「24 + 8 + 314 = 346」就折行了 —— 实测那一档会从 156px 反而涨到 170px。
+   * 收到 8px 后 chips 从 314 变 290，360px 下正好排进一行。
+   */
+  padding: 0 8px;
   font-size: 12px;
 }
 

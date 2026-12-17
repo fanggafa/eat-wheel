@@ -1416,20 +1416,44 @@ check('只看收藏做成了独立开关', (await favToggle.count()) === 1)
 
 const filterRows = await page.locator('.filters__label').allInnerTexts()
 check(
-  '菜谱页筛选只剩口味/菜品分类',
-  ['口味', '菜品分类'].every((t) => filterRows.some((r) => r.trim() === t)) &&
+  '菜谱页筛选只剩口味/分类',
+  ['口味', '分类'].every((t) => filterRows.some((r) => r.trim() === t)) &&
     !filterRows.some((r) => r.trim() === '食材'),
   filterRows.join('/'),
 )
 
-// 行的顺序固定为 菜品分类 → 口味。
+// 行的顺序固定为 分类 → 口味。
 // 1.9.1 之前是口味在前，用户要求对调：先想「吃哪一类」比先想「什么味道」更常见，
 // 而且分类只有 10 个、口味 12 个，把短的那行放上面，两行都还能各自排成一行。
+//
+// 1.13.3 起标签是「分类」不是「菜品分类」：标签从独占一行改成和 chips 并排，
+// 四字标签（48px）会把 chips 挤出 12px 而折行，两字（24px）才排得下。
+// 抽屉里仍叫「菜品分类」—— 那里竖着排，没有宽度压力。
 check(
-  '菜谱页筛选顺序是 菜品分类 → 口味',
-  filterRows.map((r) => r.trim()).join('→') === '菜品分类→口味',
+  '菜谱页筛选顺序是 分类 → 口味',
+  filterRows.map((r) => r.trim()).join('→') === '分类→口味',
   filterRows.join('→'),
 )
+
+/*
+ * 筛选区必须压得够矮。
+ *
+ * 用户原话「这红框一块占了好多高度」：改之前是统计条两行 (39px)
+ * 加两行「标签独占一行 + chips」各 48px，整块 156px，首卡被顶到 y=316。
+ * 现在统计压成一行、标签与 chips 并排，390px 宽下整块 102px。
+ * 卡 120px 上限，防止以后谁往这块里加东西又把它顶回去。
+ */
+{
+  const filtersH = await page.locator('.filters').evaluate((el) => el.getBoundingClientRect().height)
+  check('筛选区高度不超过 120px', filtersH <= 120, `实测 ${Math.round(filtersH)}px`)
+  const rowWraps = await page.locator('.filters__chips:first-child').evaluateAll((els) =>
+    els.map((el) => {
+      const tops = [...el.children].map((c) => Math.round(c.getBoundingClientRect().top))
+      return new Set(tops).size > 1
+    }),
+  )
+  check('两行 chips 各自排成一行（没折行）', rowWraps.every((w) => !w), rowWraps.join(','))
+}
 
 /*
  * 6. 卡片必须带菜品分类，且顺序是 分类 → 口味 → 餐段。
