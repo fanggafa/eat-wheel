@@ -9,7 +9,7 @@
  * 写 Node 而不是 bash：本地 Windows 和 CI 的 Linux 都能直接跑，
  * 不必维护两份等价断言。
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, extname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -45,6 +45,66 @@ else fail('index.html 未引用 apple-touch-icon（iOS 主屏图标会退化成�
 const absoluteAssets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]*)"/g)].map((m) => m[1])
 if (!absoluteAssets.length) pass('资源用相对路径引用（可部署到子路径）')
 else fail(`资源用了绝对路径（base 应为 './'）：${absoluteAssets.slice(0, 3).join(', ')}`)
+
+/*
+ * 组件里**运行时才拼出来**的资源路径也得跟着 base 走。
+ *
+ * `index.html` 里的引用由 Vite 重写，上面那条检查覆盖到了；
+ * 但模板里 `:src="iconUrl"` 这种是运行时算的，Vite 管不着 ——
+ * 值对不对全看源码拼得对不对。
+ *
+ * 实际踩到的坑：`PageHead` 的 `icon` 调用方传 `/icons/favicon.svg`
+ * （域名根绝对路径），本地开发跑在根路径上完全正常，线上挂在
+ * `/what-to-eat/` 子路径下就解析成 `https://fanggafa.github.io/icons/favicon.svg`，
+ * **少了 `/what-to-eat/`** —— 图标 404、控制台一条红字，而 e2e 跑在本地永远绿。
+ *
+ * 修法是用 `import.meta.env.BASE_URL` 拼（`base: './'` 下是 `'./'`）。
+ * 这里断言编译结果里那条拼接还在：`base` 一旦从 `'./'` 改回 `'/'`，
+ * 或者有人把这层前缀去掉，这条会立刻红，不用等线上才发现。
+ */
+{
+  const chunks = readdirSync(resolve(dist, 'assets')).filter((f) => f.endsWith('.js'))
+  const all = chunks.map((f) => ({ name: f, code: readFileSync(resolve(dist, 'assets', f), 'utf8') }))
+
+  /*
+   * 分两处查，因为它们在编译后被拆进了**不同 chunk**：
+   * 调用方传的路径字面量留在 `WheelPage`，拼接逻辑留在 `PageHead`。
+   * 只看其中一个文件会误判成「找不到」。
+   */
+  /*
+   * 分两处查，因为它们在编译后被拆进了**不同 chunk**：
+   * 调用方传的路径字面量留在 `WheelPage`，拼接逻辑留在 `PageHead`。
+   * 只看其中一个文件会误判成「找不到」。
+   *
+   * 拼接只能用「模板字面量本身」认，不能只找 `startsWith("/")` + `slice(1)` ——
+   * 压缩后的 vendor chunk 里也各自出现过这两个片段（一个路径解析工具），
+   * 按那两个条件 `find` 会先撞上它，于是把「没拼接」误判成真的。
+   */
+  const needJoin = '`./' + '${'
+  const caller = all.find((f) => f.code.includes('/icons/favicon.svg'))
+  const joiner = all.find((f) => f.code.includes(needJoin) && f.code.includes('slice(1)'))
+
+  if (!caller) {
+    fail('产物里找不到 /icons/favicon.svg 的引用（PageHead 的图标调用被改掉了？）')
+  } else if (!joiner) {
+    fail('产物里找不到「按 base 拼前缀」的逻辑（PageHead 的 iconUrl 被删了？）')
+  } else {
+    /*
+     * 拼接必须真的带上 `./`（`base: './'` 编译后的形态）。
+     * 只要出现「把图标路径原样丢给 src」的形态，就说明 BASE_URL 那层被绕过了。
+     */
+    const joined = joiner.code.includes(needJoin)
+    const raw = /src:"\/icons\/favicon\.svg"/.test(caller.code + joiner.code)
+    if (joined && !raw) {
+      pass('组件里的图标路径跟着 base 走（不是域名根绝对路径）')
+    } else {
+      fail(
+        `组件里的图标路径没跟着 base 走（部署到子路径会 404）：` +
+          `拼接=${joined} 裸绝对路径=${raw}`,
+      )
+    }
+  }
+}
 
 // —— 3. manifest 的图标必须真实存在 ——
 const manifestPath = resolve(dist, 'manifest.webmanifest')

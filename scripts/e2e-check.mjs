@@ -118,6 +118,37 @@ check('底部导航 5 项', (await page.locator('.nav .nav__item').count()) === 
  * 并**在下面新增一条四页一致性检查**，防止以后又各自长回去。
  */
 check('转盘页标题有图标', (await page.locator('.page-head__icon').count()) === 1)
+/*
+ * 图标必须真的**加载出来**，不能只看 `<img>` 在不在。
+ *
+ * 这条是修一个只有在**线上**才看得见的 bug 时补的：`PageHead` 的 `icon`
+ * 传的是 `/icons/favicon.svg`（以域名根为起点的绝对路径），本地开发跑在
+ * 根路径上怎么看都对；线上挂在 GitHub Pages 子路径 `/what-to-eat/` 下，
+ * 这个地址就解析成 `https://fanggafa.github.io/icons/favicon.svg`，
+ * **少了 `/what-to-eat/`**，图标 404、控制台一条红字。
+ *
+ * 只断言「`<img>` 存在」抓不住它 —— 元素在、`src` 有值、就是加载 404。
+ * 所以查 `naturalWidth > 0`：图没取回来这个值就是 0。
+ * 同时查地址跟着 `base` 走（不是以 `/` 开头），防止有人把修复改回去。
+ */
+const headIcon = await page.evaluate(() => {
+  const el = document.querySelector('.page-head__icon')
+  if (!el) return null
+  return {
+    attr: el.getAttribute('src'),
+    natural: el.naturalWidth,
+    complete: el.complete,
+  }
+})
+check('标题图标能加载出来（naturalWidth > 0）', !!headIcon && headIcon.natural > 0, JSON.stringify(headIcon))
+/*
+ * 「地址跟着 base 走」这条**不在 e2e 里断**，虽然它才是那个 bug 的根因。
+ *
+ * 因为本地开发 `base` 是 `/`，拼出来的 `src` 和修复前一模一样 ——
+ * 在这里断言等于永远绿，反而给人「已经守住了」的错觉。
+ * 真正能分辨的是**构建产物**（`base: './'` 才会拼出 `./` 前缀），
+ * 所以那条断言放在 `check:dist` 里查编译结果。
+ */
 const heroVersion = await page.locator('.page-head__badge').innerText().catch(() => '')
 check('转盘页显示版本号徽章', /^v\d+\.\d+\.\d+$/.test(heroVersion.trim()), `实际：${heroVersion || '(无)'}`)
 // 徽章要跟着标题，不能飘到屏幕最右上角（那是「筛选/按钮」的位置，不是版本号的位置）

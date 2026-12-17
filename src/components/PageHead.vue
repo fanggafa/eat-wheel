@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 /*
  * 页面头部：标题 + 一句副标题，可选图标 / 徽章 / 右侧操作。
  *
@@ -21,7 +23,7 @@
  * 两者职责不同，长得也不该一样。
  */
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     /**
      * 主标题。
@@ -39,6 +41,31 @@ withDefaults(
   }>(),
   { title: '', subtitle: '', icon: '', badge: '' },
 )
+
+/**
+ * 图标地址要跟着构建的 `base` 走。
+ *
+ * 调用方传的是 `/icons/favicon.svg` —— 一个**以域名根为起点**的绝对路径，
+ * 因为写的时候本地开发跑在根路径上（`http://127.0.0.1:5180/`），怎么看都对。
+ *
+ * 但线上挂在 GitHub Pages 的**子路径** `/what-to-eat/` 下，根绝对路径会解析成
+ * `https://fanggafa.github.io/icons/favicon.svg` —— **少了 `/what-to-eat/`**，
+ * 于是首页那张 app 图标 404，浏览器控制台一条红字。
+ *
+ * 这个错只有在**线上**才看得见：本地 `base` 是 `/`，同一份代码完全正常；
+ * 而 e2e 跑在本地，也就一直没红。所以修在这里而不是改调用方 ——
+ * 路径能不能用依赖构建配置，就该由读构建配置的这一层负责，
+ * 否则每多一个传绝对路径的调用方就多一个坑。
+ *
+ * `BASE_URL` 在 `base: './'` 下是 `'./'`，拼出来 `./icons/favicon.svg`，
+ * 相对**文档地址**解析（`/what-to-eat/`），带不带 hash 都对。
+ * 已经带协议或相对前缀的地址（比如 emoji、外链）原样返回。
+ */
+const iconUrl = computed(() =>
+  props.icon.startsWith('/')
+    ? `${import.meta.env.BASE_URL}${props.icon.slice(1)}`
+    : props.icon,
+)
 </script>
 
 <template>
@@ -49,7 +76,7 @@ withDefaults(
           图标只给「需要一眼认出是哪个 app」的页面（转盘 = 首页）。
           四个 tab 全塞图标反而会变成装饰，一眼扫过去没有重点。
         -->
-        <img v-if="icon" class="page-head__icon" :src="icon" alt="" />
+        <img v-if="icon" class="page-head__icon" :src="iconUrl" alt="" />
         <h1 class="page-head__title">
           <!--
             渐变字只给转盘页（首页），通过 `$slots.title` 交给调用方决定。
