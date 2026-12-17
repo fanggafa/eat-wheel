@@ -18,8 +18,18 @@ import { computed } from 'vue'
 
 const props = withDefaults(
   defineProps<{
-    /** 跳转目标。不传 = 这一行只读（渲染成 div）。 */
+    /** 站内跳转目标。不传 = 这一行只读（渲染成 div）。 */
     to?: string
+    /**
+     * 站外链接（GitHub 之类的完整 URL）。
+     *
+     * 不能用 `to` 顶替：`to` 走 router-link，而 vue-router 只认已经注册的
+     * 路由，把 `https://github.com/...` 塞进去会被当成一个相对路径解析成
+     * `#/https://github.com/...` —— 点击后原地不动，地址栏还变脏。
+     * 站外必须是真的 `<a href>`，并且要 `rel="noopener"`：
+     * 不写的话新开的页面能通过 `window.opener` 反向操作本页。
+     */
+    href?: string
     /** 左边的图标（emoji 或字符）。 */
     icon: string
     label: string
@@ -34,13 +44,45 @@ const props = withDefaults(
      */
     arrow?: boolean
   }>(),
-  { to: '', hint: '' },
+  { to: '', href: '', hint: '' },
 )
 
 /**
- * 有 `to` 才渲染成链接；否则是纯展示的 div。
+ * 有 `to` 走站内路由，有 `href` 走真链接，都没有就是纯展示的 div。
+ *
+ * 两个都传时以 `to` 为准（站内优先）；调用方不该这么写，但也没必要为
+ * 一个不会出现的分支抛错。
  */
-const tag = computed(() => (props.to ? 'router-link' : 'div'))
+const tag = computed(() => (props.to ? 'router-link' : props.href ? 'a' : 'div'))
+
+/**
+ * 只把**这个场景该有的**属性绑上去，不用的一个都不传。
+ *
+ * ## 为什么不能三样属性全绑、用不上的给 undefined
+ *
+ * 那样写在 router-link 上是坏的，而且坏得很隐蔽：
+ * `<router-link :to="..." href="undefined">` 里那个显式的 `href` 会作为
+ * **透传属性**盖掉 RouterLink 自己算出来的 `href`，最终渲染出
+ * `<a>` 而没有 href —— 鼠标点还能用（它绑了自己的 click 去调 router.push），
+ * 但键盘 Enter、中键新窗口、右键「在新标签页打开」全部失效，
+ * 而且这些失效在截图和点击测试里都看不出来。
+ *
+ * 所以按 tag 分开构造，router-link 只拿到 `to`，`<a>` 只拿到 href/target/rel。
+ */
+const linkAttrs = computed(() => {
+  if (props.to) return { to: props.to }
+  if (props.href) {
+    /*
+     * `rel="noopener noreferrer"` 不能省：不写 noopener 的话，
+     * 新开的页面能通过 `window.opener` 反向操作本页（把本页跳走都行）。
+     */
+    return { href: props.href, target: '_blank', rel: 'noopener noreferrer' }
+  }
+  return {}
+})
+
+/** 只有站外链接才算「可点」，箭头默认跟着它走。 */
+const isExternal = computed(() => !props.to && Boolean(props.href))
 
 /**
  * 箭头默认跟着可点性走，也允许显式 `:arrow="false"` 关掉。
@@ -50,12 +92,22 @@ const tag = computed(() => (props.to ? 'router-link' : 'div'))
  * 于是 `?? ` 永远拿不到 `undefined`，默认值就成了「永不显示箭头」。
  * 这里改用 `!== false`：只有明确传了 false 才关掉。
  */
-const showArrow = computed(() => (props.arrow === false ? false : Boolean(props.to) || props.arrow === true))
+const showArrow = computed(() => {
+  if (props.arrow === false) return false
+  return Boolean(props.to) || isExternal.value || props.arrow === true
+})
 </script>
 
 <template>
-  <component :is="tag" :to="to || undefined" class="listrow">
-    <span class="listrow__icon" aria-hidden="true">{{ icon }}</span>
+  <component :is="tag" v-bind="linkAttrs" class="listrow">
+    <!--
+      图标位默认是 emoji。留一个 #icon 插槽是因为 GitHub 标志没有对应的
+      emoji（🐙 是章鱼、🐱 是猫，都不是那个 mark），只能画 SVG；
+      而 SVG 塞进 `icon` 这个字符串 prop 里只会被当成文本原样输出。
+    -->
+    <span class="listrow__icon" aria-hidden="true">
+      <slot name="icon">{{ icon }}</slot>
+    </span>
     <span class="listrow__label">{{ label }}</span>
     <span v-if="hint" class="listrow__hint">{{ hint }}</span>
     <span v-if="showArrow" class="listrow__arrow" aria-hidden="true">›</span>

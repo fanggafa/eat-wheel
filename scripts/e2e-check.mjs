@@ -963,6 +963,109 @@ check('我的页显示版本号', /^v\d+\.\d+\.\d+$/.test(versionText.trim()), `
   )
 }
 check('我的页不再提饮食记录', !/饮食记录|今天记了|[0-9]+ 条记录/.test(myText), myText.slice(0, 200))
+
+/*
+ * GitHub 外链（1.14.0）。
+ *
+ * 这一条护的是一个**真出过的 bug**：给 ListRow 加 href 支持时，我一开始
+ * 把 `:to` / `:href` / `:target` / `:rel` 四样全都绑上、用不上的给
+ * `undefined`。结果站内那行（设置）渲染成 `<a>` 却没有 href ——
+ * 显式的 href="undefined" 作为透传属性盖掉了 RouterLink 自己算的 href。
+ *
+ * 症状极隐蔽：鼠标点还能跳（RouterLink 绑了自己的 click 调 router.push），
+ * 截图正常、点击测试全绿，只有键盘 Enter / 中键新窗口 / 右键「在新标签页
+ * 打开」失效。所以这里断言的是**属性本身**，不是「点了能跳」。
+ */
+{
+  const rows = await page.evaluate(() =>
+    [...document.querySelectorAll('.menu .listrow')].map((el) => ({
+      text: el.innerText.replace(/\s+/g, ' ').trim(),
+      href: el.getAttribute('href'),
+      target: el.getAttribute('target'),
+      rel: el.getAttribute('rel'),
+      svg: !!el.querySelector('svg'),
+    })),
+  )
+  const settingsRow = rows.find((r) => r.text.includes('设置'))
+  const ghRow = rows.find((r) => r.text.includes('GitHub'))
+  check(
+    '设置行是站内链接且 href 没被 href=undefined 顶掉',
+    !!settingsRow && settingsRow.href === '#/settings',
+    `href=${settingsRow ? settingsRow.href : '(无设置行)'}`,
+  )
+  check(
+    'GitHub 行指向本仓库并新窗口打开',
+    !!ghRow &&
+      ghRow.href === 'https://github.com/fanggafa/what-to-eat' &&
+      ghRow.target === '_blank' &&
+      /noopener/.test(ghRow.rel || ''),
+    ghRow ? `href=${ghRow.href} target=${ghRow.target} rel=${ghRow.rel}` : '(无 GitHub 行)',
+  )
+  // 没有哪个 emoji 是 GitHub 标志，这一行必须是画出来的 SVG
+  check('GitHub 行用 SVG 图标（不是 emoji）', !!ghRow && ghRow.svg, `svg=${ghRow ? ghRow.svg : '(无)'}`)
+}
+
+/*
+ * 今日推荐（1.14.0）。
+ *
+ * 加这一步是为了填平「我的」页下半屏的空白：改前内容到 368px 就结束，
+ * 视口 844px。所以既要断言它存在、能抽出一道**启用的**菜，
+ * 也要断言「换一道」真的换了、「看做法」指向详情页。
+ */
+{
+  const s = await page.evaluate(() => {
+    const card = document.querySelector('.suggest__card')
+    const name = document.querySelector('.suggest__dish .dishcard__name')
+    const go = document.querySelector('.suggest__go')
+    return {
+      hasSection: !!document.querySelector('.suggest'),
+      name: name ? name.innerText.trim() : '',
+      goHref: go ? go.getAttribute('href') : '',
+      // 推荐卡里有两个按钮（收藏星 / 启用开关），点它们不该跳页
+      btnCount: card ? card.querySelectorAll('button').length : 0,
+      // 推荐区必须让页面底部明显下移（这就是「不单调」的可测形式）
+      bottom: Math.round(document.querySelector('.version').getBoundingClientRect().bottom),
+    }
+  })
+  check('我的页有今日推荐区', s.hasSection, `hasSection=${s.hasSection}`)
+  check('今日推荐抽出了一道菜', s.name.length > 0, `菜名=${s.name || '(空)'}`)
+  check(
+    '推荐的「看做法」指向菜谱详情页',
+    /^#\/recipes\/[^/]+$/.test(s.goHref),
+    `href=${s.goHref}`,
+  )
+  check('推荐卡上有收藏星和启用开关', s.btnCount === 2, `按钮数=${s.btnCount}`)
+  /*
+   * 页面高度下限。这不是「好看」的断言，是「下半屏不再是空白」的
+   * 可测形式：改前内容只到 368px，现在要求至少 560px。
+   * 数字取得保守（560 而不是实测 626），避免以后调字号就假红。
+   */
+  check('我的页内容明显变满（不再半屏空白）', s.bottom >= 560, `内容底部=${s.bottom}px`)
+
+  // 「换一道」必须真的换。抽签有可能抽回同一道，所以最多试 3 次。
+  const before = s.name
+  let changed = false
+  for (let i = 0; i < 3 && !changed; i++) {
+    await page.locator('.suggest__reroll').click()
+    await page.waitForTimeout(450)
+    const now = await page.locator('.suggest__dish .dishcard__name').innerText()
+    changed = now.trim() !== before
+  }
+  check('「换一道」能换出一道不同的菜', changed, `起始=${before}`)
+
+  /*
+   * 点推荐卡里的收藏星**不能**把用户带进详情页。
+   *
+   * 这是我在实现时差点犯的错：一开始整张卡包了一层 router-link，
+   * 星和启停两个 button 都在 <a> 里 —— 点星会冒泡到链接上，用户想收藏
+   * 却被弹进详情页（而且 <a> 套 <button> 本身就是无效嵌套）。
+   */
+  const beforeClick = page.url()
+  await page.locator('.suggest__card button').first().click()
+  await page.waitForTimeout(600)
+  check('点推荐卡上的星不会跳进详情页', page.url() === beforeClick, `URL=${page.url()}`)
+}
+
 await shot('08-my')
 
 // 8b. 设置页：安装入口 + 候选池的唯一入口

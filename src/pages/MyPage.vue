@@ -1,15 +1,31 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useDishStore, useUiStore } from '@/stores'
 import PageHead from '@/components/PageHead.vue'
 import ListRow from '@/components/ListRow.vue'
+import DishCard from '@/components/DishCard.vue'
+import DishActions from '@/components/DishActions.vue'
+import { pickRandom } from '@/utils/common'
+import { dishIcon, GITHUB_PATH } from '@/utils/dish-icon'
+import type { Dish } from '@/types'
+import { MEAL_LABELS } from '@/types'
 
 const dishStore = useDishStore()
 const ui = useUiStore()
 
 // 构建期常量，见 vite.config.ts 的 define 与 src/env.d.ts 的声明。
 const version = __APP_VERSION__
+
+/**
+ * 本仓库地址。
+ *
+ * 写死在这里而不是从 package.json 的 repository 读：那会让 Vite 为了
+ * 一个字符串把整个 package.json 打进产物（或者再多一个 define），
+ * 而这是一个一辈子不会变的常量。换仓库名要改的是 git remote 和这一行，
+ * 两处——但也没有第三处了。
+ */
+const REPO_URL = 'https://github.com/fanggafa/what-to-eat'
 
 /*
  * 时段问候语。1.12.0 起它**不再是页头标题** —— 页头标题按要求统一成「我的」，
@@ -41,6 +57,12 @@ onMounted(async () => {
   } catch {
     ui.showToast('数据读取失败，请下拉刷新重试')
   }
+  /*
+   * 首次推荐必须等数据到手再抽 —— 放在 load 之前会对着空池抽一个 null，
+   * 页面就永远停在「暂无推荐」上，看起来像功能坏了。
+   * 抽不出来（一道启用的菜都没有）不是错误，模板那边给引导文案。
+   */
+  rollSuggestion()
 })
 
 /* 最近收藏的那道菜；一个都没收时说一句怎么办，而不是留一片空白。 */
@@ -72,6 +94,66 @@ const favoriteRatio = computed(() => {
   if (!favoriteCount.value) return 0
   return Math.min(100, Math.max(1, pct))
 })
+
+/*
+ * ── 今日推荐 ────────────────────────────────────────────────────────────
+ *
+ * 用户说这页「下半屏一片空白」，要一个「今天不知道吃啥时一键去那页」的出口。
+ *
+ * ## 为什么用 ref 存而不是 computed
+ *
+ * 推荐是**一次抽签**，不是一份派生数据。写成 computed 的话，任何一次
+ * store 刷新（收藏一道菜、切个启用开关）都会重新算一遍，屏幕上那道菜
+ * 会在用户眼皮底下自己换掉 —— 而它并没有让用户「再抽一次」。
+ *
+ * ## 候选池
+ *
+ * 和转盘用的是同一个来源 `dishStore.filter()`（内部走 enabledDishes），
+ * 所以停用的菜不会被推荐 —— 停用意味着「别给我推这个」。
+ * 抽取用已有的 `pickRandom`，不在本页再写一次 Math.random。
+ */
+const suggestion = ref<Dish | null>(null)
+
+/**
+ * 抽一道。`excludeId` 用来避开「再抽一次」时抽回同一道。
+ *
+ * 只有一道菜时避不开，那就还是它 —— 不能为了「看起来换了」而返回空。
+ */
+function rollSuggestion(excludeId?: string): void {
+  const pool = dishStore.filter({})
+  if (!pool.length) {
+    suggestion.value = null
+    return
+  }
+  const others = excludeId ? pool.filter((d) => d.id !== excludeId) : pool
+  suggestion.value = pickRandom(others.length ? others : pool) ?? null
+}
+
+/** 「再抽一道」：换一道，并给一句轻提示（没有可见反馈的按钮像没生效）。 */
+function reroll(): void {
+  rollSuggestion(suggestion.value?.id)
+  if (suggestion.value) ui.showToast(`换成了「${suggestion.value.name}」`)
+}
+
+/** 推荐卡上的菜名标签行，和菜谱页卡片同一套口径。 */
+const suggestionMeals = computed(() =>
+  suggestion.value ? suggestion.value.mealTimes.map((m) => MEAL_LABELS[m]) : [],
+)
+
+/**
+ * 推荐卡上的图标。
+ *
+ * `dishIcon` 的第二个参数是食材标签，菜名看不出主料时兜底 ——
+ * 和菜谱页 `:icon="dishIcon(recipe.name, recipe.ingredientTags)"` 调用方式一致。
+ */
+const suggestionIcon = computed(() =>
+  suggestion.value ? dishIcon(suggestion.value.name, suggestion.value.ingredientTags) : '',
+)
+
+/** 卡片上的收藏 / 启停动作变了之后，把新对象塞回 suggestion（组件不拥有数据）。 */
+function onSuggestedChanged(fresh: Dish): void {
+  suggestion.value = fresh
+}
 </script>
 
 <template>
@@ -119,9 +201,11 @@ const favoriteRatio = computed(() => {
     -->
     <section class="stats">
       <router-link to="/recipes" class="stat card">
-        <span class="stat__icon" aria-hidden="true">★</span>
+        <span class="stat__head">
+          <span class="stat__label">收藏菜谱</span>
+          <span class="stat__icon" aria-hidden="true">★</span>
+        </span>
         <span class="stat__num">{{ favoriteCount }}</span>
-        <span class="stat__label">收藏菜谱</span>
         <span class="stat__hint">{{ latestFavorite }}</span>
         <span class="stat__foot">
           <span class="stat__bar">
@@ -131,9 +215,11 @@ const favoriteRatio = computed(() => {
       </router-link>
 
       <router-link to="/recipes" class="stat card">
-        <span class="stat__icon" aria-hidden="true">◎</span>
+        <span class="stat__head">
+          <span class="stat__label">能转的菜</span>
+          <span class="stat__icon stat__icon--mint" aria-hidden="true">◎</span>
+        </span>
         <span class="stat__num">{{ enabledCount }}</span>
-        <span class="stat__label">能转的菜</span>
         <span class="stat__hint">{{ disabledCount ? `停用 ${disabledCount} 道` : '全部启用中' }}</span>
         <span class="stat__foot">
           <span class="stat__sub">共 {{ totalCount }} 道</span>
@@ -143,6 +229,104 @@ const favoriteRatio = computed(() => {
 
     <section class="menu card">
       <ListRow to="/settings" icon="⚙️" label="设置" hint="安装 · 数据 · 关于" />
+      <!--
+        GitHub 那一行放在设置下面，因为它本质上是另一条「关于这个 App」的出口。
+        用 href 而不是 to：vue-router 只认注册过的路由，站外地址塞进 to 会被
+        解析成 `#/https://github.com/...`，点了原地不动。
+        图标走 #icon 插槽 —— 没有哪个 emoji 是 GitHub 标志，只能画 SVG。
+      -->
+      <ListRow
+        :href="REPO_URL"
+        icon=""
+        label="GitHub 源码"
+        hint="fanggafa/what-to-eat"
+        arrow
+      >
+        <template #icon>
+          <svg class="ghicon" viewBox="0 0 16 16" width="17" height="17" aria-hidden="true">
+            <path :d="GITHUB_PATH" fill="currentColor" />
+          </svg>
+        </template>
+      </ListRow>
+    </section>
+
+    <!--
+      今日推荐。
+    
+      用户的原话：「我的页面有点单调，看看能不能加点功能优化下」，
+      并选了「常吃/随机推荐（今天不知道吃啥时一键转到那页）」。
+      加它的直接原因是这一页内容到 368px 就结束了，视口 844px，
+      下面一半全是空白。
+    
+      为什么不是「常吃」而是「今日」：本项目没有记录过「做过哪道菜」，
+      「常吃」无从统计 —— 硬凑一个只能拿收藏或分类分布去猜，那是假数据。
+      「今天不知道吃啥」抽一道，是现有数据（启用池）真正能回答的问题。
+    -->
+    <section class="suggest">
+      <div class="suggest__head">
+        <h2 class="suggest__title">今天吃这个？</h2>
+        <button
+          v-if="suggestion"
+          type="button"
+          class="btn btn--soft btn--sm suggest__reroll"
+          @click="reroll"
+        >
+          换一道
+        </button>
+      </div>
+
+      <!--
+        抽不出来时不留白：说明为什么没有、以及怎么让它有。
+        「一道菜都没有」和「全都停用了」是两种不同的空，提示也得不同。
+      -->
+      <div v-if="!suggestion" class="card suggest__empty">
+        <p class="suggest__empty-title">
+          {{ totalCount ? '没有可推荐的菜' : '还没有菜谱' }}
+        </p>
+        <p class="suggest__empty-note">
+          {{
+            totalCount
+              ? `全部 ${totalCount} 道菜都停用了，去菜谱页打开几道再回来`
+              : '转盘和推荐都从菜谱里抽，先弄几道进来'
+          }}
+        </p>
+        <router-link to="/recipes" class="btn btn--soft btn--sm">去菜谱</router-link>
+      </div>
+
+      <!--
+        推荐卡直接复用 DishCard —— 图标底托、标签顺序、糖果配色都在组件里，
+        这里再写一张卡片就是第三套实现（用户明确反对过这种做法）。
+        右上角动作位复用 DishActions（星 + 启用开关）。
+        注意 DishActions **不传 removable**：这一页不是「整理收藏」的地方，
+        点星只该收藏，不该把攒的收藏清掉。
+
+        ## 为什么不整张卡包一层 router-link
+        
+        卡片右上角有两个真按钮（收藏星、启用开关）。`<a>` 里套 `<button>`
+        是无效嵌套，而且点星时 click 会冒泡到链接上 —— 用户想收藏，
+        结果被带进了详情页。所以链接只包标题那一段，动作位留在链接外。
+      -->
+      <div v-else class="card suggest__card">
+        <DishCard
+          :name="suggestion.name"
+          :icon="suggestionIcon"
+          :flavor-tags="suggestion.flavorTags"
+          :category-tags="suggestion.categoryTags"
+          :meal-labels="suggestionMeals"
+          class="suggest__dish"
+        >
+          <template #action>
+            <DishActions
+              :dish="suggestion"
+              @toggled="onSuggestedChanged"
+              @favorited="onSuggestedChanged"
+            />
+          </template>
+        </DishCard>
+        <router-link :to="`/recipes/${suggestion.id}`" class="suggest__go">
+          看做法 ›
+        </router-link>
+      </div>
     </section>
 
     <p class="foot">所有数据只保存在这台设备本地，不上传、不同步、不联网推荐。</p>
@@ -177,12 +361,16 @@ const favoriteRatio = computed(() => {
   margin-bottom: 14px;
 }
 
+/*
+ * 卡片内边距 14 → 16，和 `.menu` 的 16 对齐 —— 一张卡的内边距比它下面的行少 2px，
+ * 两张卡并排时左边缘和「设置」卡的图标不在一条竖线上。
+ */
 .stat {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 14px 14px 12px;
+  padding: 15px 16px 14px;
   text-align: left;
   color: inherit;
   overflow: hidden;
@@ -203,50 +391,95 @@ const favoriteRatio = computed(() => {
 }
 
 /*
- * 右上角的淡图标：只做「这是哪一类」的提示，不抢数字的注意力。
+ * 第一行：「收藏菜谱」标签 + 右端图标。
  *
- * 它是 aria-hidden 的纯装饰，WCAG 不为装饰要求对比度 —— 但 opacity 0.28
- * 压在白卡上实测只有 **1.50:1**，已经低到不是「淡」而是「脏」：
- * 缩略图上看着像卡面有一块没擦干净的印子。改成 0.5（2.12:1），
- * 仍然是全场最弱的元素，但「它是一颗星」这件事看得出来。
+ * ## 为什么把标签提到数字**上**面（这是这次的重点）
+ *
+ * 原来的顺序是 图标(绝对定位) → 数字 26px → 标签 12.5px，
+ * 数字和标签之间只有 `margin-top: 2px`。26px 的数字行高 28.6px，
+ * 叠上 2px 间距，视觉上「0」和「收藏菜谱」是黏在一起的一团：
+ * 淡粉色的小字贴着深红色的巨大数字下沿，两个东西被读成一个东西。
+ *
+ * 更要命的是阅读顺序：先看到「3」，再看到「3 是收藏数」——
+ * 用户得先猜这个 3 是什么。标签在上就反过来了：
+ * 先知道这格在说什么，再看到值。
+ *
+ * ## 顺手把 4 种字号收成 3 种
+ *
+ * 原来 26 / 12.5 / 10.5 / 10.5 挤在 174px 宽的卡里。
+ * 12.5 这个半像素字号本身也没有理由（既不是 12 也不是 13），
+ * 现在标签 = 12px、提示 = 12px、数字 = 30px。
  */
-.stat__icon {
-  position: absolute;
-  top: 10px;
-  right: 12px;
-  font-size: 15px;
-  color: var(--primary);
-  opacity: 0.5;
-  line-height: 1;
+.stat__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
 }
 
-.stat__num {
-  font-size: 26px;
-  font-weight: 800;
-  line-height: 1.1;
-  color: var(--primary-dark);
-  letter-spacing: -0.5px;
+/* 图标从「绝对定位在右上角」改成跟着这一行走，不再压在数字旁边抢位置 */
+.stat__icon {
+  font-size: 14px;
+  color: var(--primary);
+  opacity: 0.55;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+/*
+ * 候选卡的图标用薄荷绿，和它那张淡绿的卡面呼应。
+ *
+ * 两张卡的图标原来都是同一个粉色星星色（★ 和 ◎ 都是 --primary），
+ * 而卡面一个是粉渐变、一个是绿渐变 —— 图标和底色对不上。
+ */
+.stat__icon--mint {
+  color: #276341;
+  opacity: 0.5;
 }
 
 .stat__label {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink-soft);
-  margin-top: 2px;
+  letter-spacing: 0.2px;
+}
+
+/*
+ * 数字：26 → 30px，并且和标签之间留 4px。
+ *
+ * 30px 是在 174px 宽、内部 142px 可用宽里量出来的上限：
+ * 「888」三个数字在 tabular 之前约 57px，再大就会让数字行比标签行更抢眼。
+ * `font-variant-numeric: tabular-nums` 让 0/1/8 等宽 ——
+ * 收藏数从 9 变 10 时数字块不会横向跳动。
+ */
+.stat__num {
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.05;
+  color: var(--primary-dark);
+  letter-spacing: -0.6px;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 /*
  * 第三行：当前状态。
- * 高 15px（10.5px 字 + 行高），两列宽度有限，长名字靠省略号收尾，
+ *
+ * 两张卡原来这一行颜色不同 —— 收藏卡是 --primary（亮粉），候选卡是
+ * --muted（灰）。同样一句「这格现在是什么情况」，一张荧光一张灰，
+ * 没有任何理由，并排看就是没对齐的两种强度。现在统一 --muted。
+ *
+ * 高 16px（12px 字 + 行高），两列宽度有限，长名字靠省略号收尾，
  * 不能换行 —— 一换行两张卡就不等高，下边缘参差。
  */
 .stat__hint {
   display: block;
   width: 100%;
-  font-size: 10.5px;
-  line-height: 15px;
-  height: 15px;
-  color: var(--primary);
+  font-size: 12px;
+  line-height: 16px;
+  height: 16px;
+  color: var(--muted);
   margin-top: 6px;
   white-space: nowrap;
   overflow: hidden;
@@ -254,18 +487,19 @@ const favoriteRatio = computed(() => {
 }
 
 /*
- * 卡片最底部那一行（进度条 / 「共 N 道」），固定 15px 高。
+ * 卡片最底部那一行（进度条 / 「共 N 道」），固定 16px 高 —— 与上面
+ * `.stat__hint` 的行高一致，两张卡的底边才真正齐平。
  *
  * 这一层单独存在是为了让两张卡**底部齐平**：收藏卡放进度条，候选卡放字数，
  * 两者高度相同。早先我把候选卡的字用 `margin-top: -7px` 硬顶上去追进度条，
  * 结果是「全部启用中」和「共 542 道」两行叠在一起糊成一团（实测截图可见）。
- * 现在各占一层 15px，不再靠负边距对齐。
+ * 现在各占一层同高，不再靠负边距对齐。
  */
 .stat__foot {
   display: flex;
   align-items: center;
   width: 100%;
-  height: 15px;
+  height: 16px;
   margin-top: 6px;
 }
 
@@ -291,8 +525,8 @@ const favoriteRatio = computed(() => {
 .stat__sub {
   display: block;
   width: 100%;
-  font-size: 10.5px;
-  line-height: 15px;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -311,6 +545,104 @@ const favoriteRatio = computed(() => {
 .menu {
   padding: 4px 16px;
   margin-bottom: 14px;
+}
+
+/* GitHub 标志：跟着 --ink-soft 走，和它旁边那行字的字重同级，不抢眼 */
+.ghicon {
+  display: block;
+  margin: 0 auto;
+  color: var(--ink-soft);
+}
+
+/*
+ * 今日推荐。
+ *
+ * 标题行 + 卡片。标题用 13px / --muted，和设置页的 `.group__title` 同一档
+ * （全站分区标题就这一个强度，不在这页另立一套）。
+ */
+.suggest {
+  margin-bottom: 16px;
+}
+
+.suggest__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 4px 8px;
+}
+
+.suggest__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+/*
+ * 「换一道」：用全局 .btn--soft.btn--sm，但压薄一点。
+ * 它挂在标题行右边，52px 高会把这一行撑得比标题本身重 ——
+ * 30px 刚好和 13px 标题在同一视觉重心上。
+ */
+.suggest__reroll {
+  padding: 5px 12px;
+  font-size: 12px;
+  border-radius: 999px;
+}
+
+/*
+ * 卡片外壳：DishCard 自带白底 + 描边 + 阴影，所以在它外面不再套 .card 的
+ * 视觉，只借它的圆角裁切。这里去掉内层 DishCard 的边框，免得出现双层描边。
+ */
+.suggest__card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.suggest__dish {
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+/*
+ * 「看做法 ›」压一条整宽的底栏，而不是飘一个按钮。
+ *
+ * 它在这张卡里是唯一的前进动作，做成一行可点区域比一个小药丸更好按
+ * （手指命中的是一整条，不是一个 60px 的胶囊），也和上面内容用一条
+ * 分隔线收口，看得出「这张卡到头了」。
+ */
+.suggest__go {
+  display: block;
+  padding: 11px 14px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primary-dark);
+  text-align: center;
+  text-decoration: none;
+}
+
+.suggest__go:active {
+  background: var(--primary-soft);
+}
+
+/* 抽不出推荐时的空态：说明原因 + 一个出口，不留白 */
+.suggest__empty {
+  padding: 16px 14px;
+  text-align: center;
+}
+
+.suggest__empty-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.suggest__empty-note {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 4px 0 12px;
 }
 
 .foot {
