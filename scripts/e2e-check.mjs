@@ -1609,18 +1609,42 @@ await shot('09-recipes-filters')
 
     await page.goto(BASE + '/#/list', { waitUntil: 'networkidle' })
     await page.waitForTimeout(1800)
+
+    /*
+     * 1.13.4 起「采购清单」并进了「这顿吃什么」：一条记录收起时只是一行，
+     * 点开才展开它的食材。所以这里必须先点开再看分组 ——
+     * 直接查 `.bucket__title` 会因为全部收起而查不到（这是有意的折叠）。
+     */
+    const collapsed = await page.evaluate(() => ({
+      plans: document.querySelectorAll('.plan').length,
+      openPlans: document.querySelectorAll('.plan--open').length,
+      itemsVisible: document.querySelectorAll('.item').length,
+      blockTitles: [...document.querySelectorAll('.block__title')].map((el) => el.textContent.trim()),
+    }))
+    check('买菜页记录即清单（一条记录一张卡）', collapsed.plans > 0, `${collapsed.plans} 条`)
+    check(
+      '采购清单不再单独成区（只剩「这顿吃什么」）',
+      collapsed.blockTitles.length === 1 && collapsed.blockTitles[0] === '这顿吃什么',
+      JSON.stringify(collapsed.blockTitles),
+    )
+    check('默认全部收起（食材行不显示）', collapsed.itemsVisible === 0, `${collapsed.itemsVisible} 行`)
+
+    // 点开第一条，食材才出现
+    await page.locator('.plan__toggle').first().click()
+    await page.waitForTimeout(500)
     const shop = await page.evaluate(() => {
-      const cards = [...document.querySelectorAll('.buy')]
+      const open = document.querySelector('.plan--open')
       return {
-        cards: cards.length,
-        titles: [...new Set([...document.querySelectorAll('.bucket__title')]
+        openPlans: document.querySelectorAll('.plan--open').length,
+        titles: [...new Set([...(open ? open.querySelectorAll('.bucket__title') : [])]
           .map((el) => el.textContent.replace(/[▸\s]|\d+\s*样/g, '').trim())
           .filter(Boolean))],
-        items: document.querySelectorAll('.item').length,
+        items: open ? open.querySelectorAll('.item').length : 0,
       }
     })
-    check('买菜页收到刚记下的菜', shop.cards > 0, `${shop.cards} 张卡`)
-    check('买菜页有主料分组', shop.titles.includes('主料'), JSON.stringify(shop.titles))
+    check('点一条记录会展开它的清单', shop.openPlans === 1, `${shop.openPlans} 条展开`)
+    check('买菜页收到刚记下的菜', shop.items > 0, `${shop.items} 行食材`)
+    check('展开后有主料分组', shop.titles.includes('主料'), JSON.stringify(shop.titles))
     /*
      * 只断言「主料」必在，「配菜 / 调料」可能真的没有
      * （番茄炒蛋就只有主料和调料）—— 强求三者齐全会在某些菜上误报。
@@ -1631,6 +1655,18 @@ await shot('09-recipes-filters')
       JSON.stringify(shop.titles),
     )
     check('分组后仍有食材行', shop.items > 0, `${shop.items} 行`)
+
+    // 点页面空白处收起
+    await page.mouse.click(195, 92)
+    await page.waitForTimeout(400)
+    const afterBlank = await page.evaluate(() => document.querySelectorAll('.plan--open').length)
+    check('点空白处收起清单', afterBlank === 0, `仍展开 ${afterBlank} 条`)
+
+    // 点名称跳菜谱要有可见提示（用户原话「点名称跳转菜谱没提示」）
+    const linkText = await page.locator('.plan__link').first().innerText()
+    const linkHref = await page.locator('.plan__link').first().getAttribute('href')
+    check('菜名旁有可见的「看做法」入口', /看做法/.test(linkText), `「${linkText}」`)
+    check('「看做法」指向菜谱详情页', /#\/recipes\//.test(linkHref ?? ''), linkHref ?? 'null')
   }
 }
 

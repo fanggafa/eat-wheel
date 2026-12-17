@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useListStore } from '@/stores/list'
 import { useDishStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, MEAL_ORDER, type MealTime } from '@/types'
@@ -7,13 +7,15 @@ import { PREP_GROUP_LABELS } from '@/utils/shopping'
 import PageHead from '@/components/PageHead.vue'
 
 /**
- * 清单页：上面是「这顿吃什么」便签，下面是按菜分组的采购清单。
+ * 清单页：一份「这顿吃什么」，每条记录点开就是这道菜要买的料。
  *
- * ## 为什么两个区放在同一页
+ * ## 为什么只有一个区
  *
- * 它们回答的是同一条链路上的两个问题：「我打算做什么」和「做它要买什么」。
- * 拆成两页的话，用户记完菜还要再找一个入口才知道要去买什么；
- * 放在一页里，记完往下滚就是清单，中间不需要切页面。
+ * 1.13.4 之前这里是**两**个区：上面「这顿吃什么」列便签，下面「采购清单」
+ * 再按菜把食材重列一遍。同一道菜因此出现两次 —— 用户原话
+ * 「清单不能优化到记录里面吗，点框显示清单，空白处收起」。
+ * 现在便签就是清单：每条记录自带它的食材，点开才展开。
+ * 页面高度从「便签 + 完整清单」降到「一列记录」，一道菜只占一行。
  *
  * ## 为什么不合并同名食材
  *
@@ -37,14 +39,54 @@ onMounted(async () => {
 })
 
 /**
- * 便签区用「按餐次分组」展示。
+ * 哪几条记录是展开的。
  *
- * 用户要求每条便签标记餐次，所以列表按早餐 → 午餐 → 晚餐 → 夜宵排，
- * 每组里再按记录时间倒序。空餐次整组不显示（`byMeal` 已经滤掉）。
+ * 存 id 集合而不是「当前展开的那一条」：用户可能在超市里边走边看，
+ * 先开宫保鸡丁、再开鱼香肉丝对照着买，强制单开会让前一条莫名收起。
  */
-const mealGroups = computed(() => listStore.byMeal)
+const openIds = ref<Set<string>>(new Set())
 
-/** 清单区要不要显示「全买齐了」的空态。没有便签时是另一种空态。 */
+function toggleOpen(planId: string): void {
+  const next = new Set(openIds.value)
+  if (next.has(planId)) next.delete(planId)
+  else next.add(planId)
+  openIds.value = next
+}
+
+/**
+ * 「空白处收起」。
+ *
+ * 监听挂在 `window` 上而不是列表容器：容器只有 452px 高，容器外的
+ * 页面空白（标题行、页头、卡片之间）都在它外面 —— 用户点那些地方
+ * 也认为是「点了空白」，挂容器上会毫无反应。
+ *
+ * 判定只排除两种东西：
+ * - `.plan` 内的点击：交给行自己（展开 / 勾选 / 看做法 / 删除）
+ * - 抽屉、弹窗：它们浮在最上层，不属于「空白」
+ * 其余一律收起。只点一次空白就收起全部，不做「逐条关」。
+ */
+function onDocumentClick(event: MouseEvent): void {
+  if (!openIds.value.size) return
+  const target = event.target as HTMLElement | null
+  if (target?.closest('.plan, .drawer, .modal, .result')) return
+  openIds.value = new Set()
+}
+
+onMounted(() => document.addEventListener('click', onDocumentClick))
+onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
+
+/** 便签区用「按餐次分组」展示，每组里的每条记录带上它的采购清单。 */
+const mealGroups = computed(() =>
+  listStore.byMeal.map((g) => ({
+    meal: g.meal,
+    rows: g.plans.map((plan) => ({
+      plan,
+      group: listStore.groups.find((item) => item.plan.id === plan.id)!,
+    })),
+  })),
+)
+
+/** 有没有便签。空态和汇总都要看它。 */
 const hasPlans = computed(() => listStore.planCount > 0)
 
 type PlanGroup = (typeof listStore.groups)[number]
@@ -62,25 +104,22 @@ function bucketNeed(items: GroupItem[]): GroupItem[] {
 }
 
 /**
- * 展示哪几组。
+ * 展开后显示的几组。
  *
  * 空组不显示：调料组在「盐 / 油 / 生抽都齐了、其余也买完了」时会空，
  * 留一个空标题只是噪音。
  *
- * **不做折叠。** 早先「调料默认全勾」时折叠是有意义的（五六行已勾的调料
+ * **不做组内折叠。** 早先「调料默认全勾」时折叠是有意义的（五六行已勾的调料
  * 会把它要买的东西挤出屏幕），但这个前提已经被用户推翻了 ——
  * 「不是所有调料都默认勾选」，现在调料组里大部分是真的要买，
  * 折叠就等于把要买的东西藏起来。一条规则跟着另一条规则走，前提没了就一起删。
  */
-const bucketRows = computed(() => {
-  return listStore.groups.map((group) => ({
-    group,
-    rows: PREP_GROUP_LABELS.map(({ key, label }) => {
-      const items = group.buckets[key]
-      return { key, label, items, need: bucketNeed(items) }
-    }).filter((r) => r.items.length > 0),
-  }))
-})
+function bucketRows(group: PlanGroup) {
+  return PREP_GROUP_LABELS.map(({ key, label }) => {
+    const items = group.buckets[key]
+    return { key, label, items, need: bucketNeed(items) }
+  }).filter((r) => r.items.length > 0)
+}
 
 /**
  * 勾选态直接用 store 算好的 `item.checked`。
@@ -106,9 +145,14 @@ async function onResetPlan(planId: string): Promise<void> {
   ui.showToast('已重置勾选')
 }
 
-/** 便签条目的菜品还在不在（自建菜删了就没有详情页可去）。 */
-function dishExists(dishId: string): boolean {
-  return dishStore.dishes.some((d) => d.id === dishId)
+/**
+ * 这条便签关联的菜品还在不在（自建菜删了就没有详情页可去）。
+ *
+ * 收的是 `PlanEntry` 而不是 id：它有两个 id（`id` 是便签自己的、
+ * `dishId` 是关联菜品），传错一个不会报错、只会静默失效 —— 让它自己取。
+ */
+function planHasDish(plan: { dishId: string }): boolean {
+  return dishStore.dishes.some((d) => d.id === plan.dishId)
 }
 </script>
 
@@ -118,11 +162,21 @@ function dishExists(dishId: string): boolean {
 
     <p v-if="loadFailed" class="load-error">买菜清单读取失败，请刷新页面重试</p>
 
-    <!-- ————— 便签区 ————— -->
+    <!-- ————— 「这顿吃什么」= 记录即清单 ————— -->
     <section class="block">
       <div class="block__head">
         <h2 class="block__title">这顿吃什么</h2>
-        <span class="block__count">{{ listStore.planCount }} 道</span>
+        <!--
+          汇总只说「还剩 N 样要买」。
+          不显示「已完成 3/8」这种比例：调料默认就勾上了，分母里混着调料的话
+          这个比例永远好看得没意义，而用户真正要知道的就是「还要买几样」。
+        -->
+        <span class="block__count" :class="{ 'block__count--done': !listStore.remaining }">
+          <template v-if="hasPlans">
+            {{ listStore.remaining ? `还差 ${listStore.remaining} 样` : '全买齐了' }}
+          </template>
+          <template v-else>{{ listStore.planCount }} 道</template>
+        </span>
       </div>
 
       <p v-if="!hasPlans" class="empty card">
@@ -130,98 +184,129 @@ function dishExists(dishId: string): boolean {
         点结果卡上的「记下来」，或者去<a class="empty__link" href="#/recipes">菜谱</a>里挑。
       </p>
 
-      <div v-for="group in mealGroups" :key="group.meal" class="meal">
-        <h3 class="meal__title">
-          <span class="meal__name">{{ MEAL_LABELS[group.meal] }}</span>
-          <span class="meal__count">{{ group.plans.length }}</span>
-        </h3>
-        <ul class="plans">
-          <li v-for="plan in group.plans" :key="plan.id" class="plan card">
-            <div class="plan__body">
-              <router-link
-                v-if="dishExists(plan.dishId)"
-                :to="`/recipes/${plan.dishId}`"
-                class="plan__name"
-              >{{ plan.name }}</router-link>
-              <span v-else class="plan__name plan__name--stale">{{ plan.name }}</span>
-              <span class="plan__meta">{{ MEAL_LABELS[plan.meal] }}</span>
-            </div>
-            <button
-              type="button"
-              class="plan__del"
-              :aria-label="`删除 ${plan.name}`"
-              @click="onRemovePlan(plan.id, plan.name)"
-            >✕</button>
-          </li>
-        </ul>
-      </div>
-    </section>
+      <!--
+        点行展开它的清单，点页面空白收起（监听在 window 上，见 onDocumentClick）。
+      -->
+      <div v-else class="meals">
+        <div v-for="group in mealGroups" :key="group.meal" class="meal">
+          <h3 class="meal__title">
+            <span class="meal__name">{{ MEAL_LABELS[group.meal] }}</span>
+            <span class="meal__count">{{ group.rows.length }}</span>
+          </h3>
 
-    <!-- ————— 采购清单区 ————— -->
-    <section v-if="hasPlans" class="block">
-      <div class="block__head">
-        <h2 class="block__title">采购清单</h2>
-        <!--
-          汇总只说「还剩 N 样要买」。
-          不显示「已完成 3/8」这种比例：调料默认就勾上了，分母里混着调料的话
-          这个比例永远好看得没意义，而用户真正要知道的就是「还要买几样」。
-        -->
-        <span class="block__count" :class="{ 'block__count--done': !listStore.remaining }">
-          {{ listStore.remaining ? `还差 ${listStore.remaining} 样` : '全买齐了' }}
-        </span>
-      </div>
+          <ul class="plans">
+            <li
+              v-for="row in group.rows"
+              :key="row.plan.id"
+              class="plan card"
+              :class="{ 'plan--open': openIds.has(row.plan.id) }"
+            >
+              <div class="plan__head">
+                <button
+                  type="button"
+                  class="plan__toggle"
+                  :aria-expanded="openIds.has(row.plan.id)"
+                  :aria-label="`${openIds.has(row.plan.id) ? '收起' : '展开'} ${row.plan.name} 的采购清单`"
+                  @click="toggleOpen(row.plan.id)"
+                >
+                  <span class="plan__name" :class="{ 'plan__name--stale': !planHasDish(row.plan) }">
+                    {{ row.plan.name }}
+                  </span>
+                  <!--
+                    进度贴在名字旁边：收起时这就是唯一的「这道菜买完没」的线索。
+                    分母是「要买的项数」，不含默认勾上的盐 / 油 / 生抽。
+                  -->
+                  <span v-if="row.group.needCount" class="plan__progress">
+                    {{ row.group.doneCount }}/{{ row.group.needCount }}
+                  </span>
+                  <span v-else class="plan__progress plan__progress--none">无需采购</span>
+                  <svg
+                    class="plan__arrow"
+                    :class="{ 'plan__arrow--up': openIds.has(row.plan.id) }"
+                    viewBox="0 0 12 12"
+                    width="12"
+                    height="12"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M2.5 4.5 6 8l3.5-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </button>
 
-      <div v-for="row in bucketRows" :key="row.group.plan.id" class="buy card">
-        <div class="buy__head">
-          <span class="buy__name">{{ row.group.plan.name }}</span>
-          <span class="buy__meal">{{ MEAL_LABELS[row.group.plan.meal] }}</span>
-          <span class="buy__progress">{{ row.group.doneCount }}/{{ row.group.needCount }}</span>
-          <button
-            type="button"
-            class="buy__reset"
-            :aria-label="`重置 ${row.group.plan.name} 的勾选`"
-            @click="onResetPlan(row.group.plan.id)"
-          >重置</button>
+                <!--
+                  菜名和「看做法」是两个独立目标，所以不能把整行做成链接。
+                  用户原话「点名称跳转菜谱没提示，优化下」—— 加了这个可见文字，
+                  不用猜哪里能点。
+                -->
+                <router-link
+                  v-if="planHasDish(row.plan)"
+                  :to="`/recipes/${row.plan.id}`"
+                  class="plan__link"
+                  :aria-label="`看 ${row.plan.name} 的做法`"
+                >看做法 ›</router-link>
+
+                <button
+                  type="button"
+                  class="plan__del"
+                  :aria-label="`删除 ${row.plan.name}`"
+                  @click="onRemovePlan(row.plan.id, row.plan.name)"
+                >✕</button>
+              </div>
+
+              <!-- 展开的清单 -->
+              <div v-if="openIds.has(row.plan.id)" class="plan__body">
+                <p v-if="!row.group.needCount" class="plan__none">
+                  这道菜的食材都是常备调料，不用专门买
+                </p>
+
+                <template v-else>
+                  <div v-for="bucket in bucketRows(row.group)" :key="bucket.key" class="bucket">
+                    <div class="bucket__head">
+                      <span class="bucket__title">{{ bucket.label }}</span>
+                      <span v-if="!bucket.need.length" class="bucket__done">齐了</span>
+                      <span v-else class="bucket__num">还差 {{ bucket.need.length }} 样</span>
+                    </div>
+                    <ul class="items">
+                      <li
+                        v-for="item in bucket.items"
+                        :key="item.name"
+                        class="item"
+                        :class="{ 'item--checked': item.checked }"
+                        role="checkbox"
+                        :aria-checked="item.checked"
+                        tabindex="0"
+                        @click="onToggleItem(row.group, item)"
+                        @keydown.space.prevent="onToggleItem(row.group, item)"
+                        @keydown.enter.prevent="onToggleItem(row.group, item)"
+                      >
+                        <span class="item__box" aria-hidden="true">
+                          <span v-if="item.checked" class="item__tick">✓</span>
+                        </span>
+                        <span class="item__name">{{ item.name }}</span>
+                        <span v-if="item.amount" class="item__amount">{{ item.amount }}</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <div class="plan__foot">
+                    <button
+                      type="button"
+                      class="plan__reset"
+                      :aria-label="`重置 ${row.plan.name} 的勾选`"
+                      @click="onResetPlan(row.plan.id)"
+                    >重置勾选</button>
+                  </div>
+                </template>
+              </div>
+            </li>
+          </ul>
         </div>
-
-        <!-- 没有要买的项时也别留一个空块：说明这道菜的料都算常备 -->
-        <p v-if="!row.group.needCount" class="buy__none">
-          这道菜的食材都是常备调料，不用专门买
-        </p>
-
-        <template v-else>
-          <div
-            v-for="bucket in row.rows"
-            :key="bucket.key"
-            class="bucket"
-          >
-            <div class="bucket__head">
-              <span class="bucket__title">{{ bucket.label }}</span>
-              <span v-if="!bucket.need.length" class="bucket__done">齐了</span>
-              <span v-else class="bucket__num">还差 {{ bucket.need.length }} 样</span>
-            </div>
-            <ul class="items">
-              <li
-                v-for="item in bucket.items"
-                :key="item.name"
-                class="item"
-                :class="{ 'item--checked': item.checked }"
-                role="checkbox"
-                :aria-checked="item.checked"
-                tabindex="0"
-                @click="onToggleItem(row.group, item)"
-                @keydown.space.prevent="onToggleItem(row.group, item)"
-                @keydown.enter.prevent="onToggleItem(row.group, item)"
-              >
-                <span class="item__box" aria-hidden="true">
-                  <span v-if="item.checked" class="item__tick">✓</span>
-                </span>
-                <span class="item__name">{{ item.name }}</span>
-                <span v-if="item.amount" class="item__amount">{{ item.amount }}</span>
-              </li>
-            </ul>
-          </div>
-        </template>
       </div>
     </section>
   </div>
@@ -287,6 +372,19 @@ function dishExists(dishId: string): boolean {
 }
 
 /* —— 便签区 —— */
+/*
+ * 餐次组之间要留白。
+ *
+ * 这个 div 是 1.13.4 合并两区时加的：早先每个 `.meal` 直接挂在 `.block` 下，
+ * 靠 `.block` 的 `gap: 10px` 分隔；加了一层包裹后父元素变了，
+ * 不给 `.meals` 自己的 gap 的话，「早餐 / 午餐 / 晚餐」三组会贴成一坨。
+ */
+.meals {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .meal {
   display: flex;
   flex-direction: column;
@@ -322,38 +420,99 @@ function dishExists(dishId: string): boolean {
 }
 
 .plan {
+  /*
+   * 收起时是一行（约 44px），展开后往下长。
+   * 早先后者在另一个区里又完整出现一遍，同一道菜占两份高度。
+   */
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.plan__head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 11px 12px;
+  padding: 4px 8px 4px 4px;
 }
 
-.plan__body {
+/*
+ * 展开按钮吞掉整行左侧（名字 + 进度 + 箭头），右侧「看做法 / ✕」是独立目标。
+ *
+ * 不给整行加 click：那样点「看做法」会同时触发展开，
+ * 而跳转前又展开一下，回来就停在展开态 —— 用户没要求展开。
+ */
+.plan__toggle {
   flex: 1;
   min-width: 0;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
+  padding: 7px 6px 7px 8px;
+  text-align: left;
+  /* 触控目标：整行高度就是 44px，达到可点标准 */
+  min-height: 36px;
 }
 
 .plan__name {
   font-size: 15px;
   font-weight: 600;
   color: var(--text);
-  text-decoration: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
+  min-width: 0;
 }
 
 .plan__name--stale {
   color: var(--muted);
 }
 
-.plan__meta {
+/*
+ * 收起态也要看得见进度 —— 否则「这道菜买完没」得挨个点开才知道。
+ * 数字用 tabular-nums，避免 1/7 → 2/7 时宽度跳动。
+ */
+.plan__progress {
   font-size: 11px;
-  color: var(--muted);
+  font-weight: 600;
+  color: var(--ink-soft);
   flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan__progress--none {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.plan__arrow {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform 0.18s ease;
+}
+
+.plan__arrow--up {
+  transform: rotate(180deg);
+}
+
+/*
+ * 「看做法 ›」：用户原话「点名称跳转菜谱没提示」。
+ * 之前菜名本身就是链接，但外表和普通文字一样，没人知道能点。
+ */
+.plan__link {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: none;
+  padding: 4px 6px;
+  border-radius: 7px;
+}
+
+.plan__link:active {
+  background: var(--fill);
 }
 
 .plan__del {
@@ -374,60 +533,36 @@ function dishExists(dishId: string): boolean {
   background: var(--chip-fill);
 }
 
-/* —— 采购清单区 —— */
-.buy {
-  padding: 10px 14px 6px;
+/* —— 展开的清单 —— */
+.plan__body {
+  padding: 0 14px 4px;
+  border-top: 1px solid var(--border);
 }
 
-.buy__head {
+.plan__foot {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding-bottom: 5px;
-  border-bottom: 1px solid var(--border);
+  justify-content: flex-end;
+  padding: 2px 0 4px;
 }
 
-.buy__name {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text);
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.buy__meal {
+.plan__reset {
   font-size: 11px;
   color: var(--muted);
   flex-shrink: 0;
-}
-
-.buy__progress {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ink-soft);
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.buy__reset {
-  font-size: 11px;
-  color: var(--muted);
-  flex-shrink: 0;
-  padding: 2px 6px;
+  padding: 3px 8px;
   border-radius: 6px;
+  /* 和上面食材行的右边界对齐：.plan__body 有 14px 内边距，这里退掉 8px 让文字贴齐 */
+  margin-right: -6px;
 }
 
-.buy__reset:active {
+.plan__reset:active {
   background: var(--fill);
 }
 
-.buy__none {
+.plan__none {
   font-size: 12px;
   color: var(--muted);
-  padding: 12px 0 4px;
+  padding: 12px 0 8px;
 }
 
 .items {
