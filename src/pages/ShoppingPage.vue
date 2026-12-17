@@ -7,6 +7,7 @@ import { PREP_GROUP_LABELS } from '@/utils/shopping'
 import PageHead from '@/components/PageHead.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ChevronIcon from '@/components/ChevronIcon.vue'
+import GoLink from '@/components/GoLink.vue'
 
 /**
  * 清单页：一份「这顿吃什么」，每条记录点开就是这道菜要买的料。
@@ -230,12 +231,12 @@ function planHasDish(plan: { dishId: string }): boolean {
                   用户原话「点名称跳转菜谱没提示，优化下」—— 加了这个可见文字，
                   不用猜哪里能点。
                 -->
-                <router-link
+                <GoLink
                   v-if="planHasDish(row.plan)"
                   :to="`/recipes/${row.plan.id}`"
+                  :label="`看 ${row.plan.name} 的做法`"
                   class="plan__link"
-                  :aria-label="`看 ${row.plan.name} 的做法`"
-                >看做法 ›</router-link>
+                >看做法</GoLink>
 
                 <button
                   type="button"
@@ -489,15 +490,14 @@ function planHasDish(plan: { dishId: string }): boolean {
 }
 
 /*
- * 「看做法 ›」：用户原话「点名称跳转菜谱没提示」。
+ * 「看做法」这一格：用户原话「点名称跳转菜谱没提示」。
  * 之前菜名本身就是链接，但外表和普通文字一样，没人知道能点。
+ *
+ * 外观（糖莓色文字 + 画出来的箭头 + 间距）在 `GoLink.vue`，全站同一份。
+ * 这里只留本页特有的那一点：这一行左右都是小控件（展开箭头、删除 ✕），
+ * 链接要给一点内边距撑出独立的点击区，不然会贴着 ✕ 误触。
  */
 .plan__link {
-  flex-shrink: 0;
-  font-size: 12px;
-  color: var(--primary);
-  font-weight: 600;
-  text-decoration: none;
   padding: 4px 6px;
   border-radius: 7px;
 }

@@ -63,6 +63,15 @@ page.on('pageerror', (err) => consoleErrors.push('pageerror: ' + err.message))
  * 事件，只要触发过就算失败。
  */
 let nativeDialogs = 0
+
+/*
+ * 食材页「最佳匹配」那张深色卡的外观（底色 / 圆角 / 高度）。
+ *
+ * 「我的」页的今日推荐卡要求照着这张卡做（用户原话「参考图 3 这个 ui」），
+ * 所以先在这里量出基准，等到「我的」页那一段再比 —— 两个页面在脚本里
+ * 相隔很远，只能用一个跨块的变量传递。
+ */
+let REF_CARD = null
 page.on('dialog', async (d) => {
   nativeDialogs++
   await d.accept().catch(() => {})
@@ -650,11 +659,11 @@ if (chipCount > 0) {
   // 这两个 bug 是同一处数据的两个方向，2026-12 一起被抓到：
   //   ① catalog.ts 有 200 行把分隔符写成了 `\\n`（源码三字符），
   //      渲染出来是看得见的反斜杠 + n；
-  //   ② 剩下 342 行数据是对的，但 `.recipe__steps` 是个 <p>，
+  //   ② 剩下 342 行数据是对的，但 `.dishcard__steps` 是个 <p>，
   //      浏览器把换行折叠成空格，五步挤成一整坨字。
   // 只修一边都还看得见毛病，所以断言也拆成两条：
   // 「有换行」证明 CSS 那半对，「没有反斜杠」证明数据那半对。
-  const stepsText = await page.locator('.recipe__steps').first().innerText()
+  const stepsText = await page.locator('.dishcard__steps').first().innerText()
   const stepsLines = stepsText.split('\n').map((s) => s.trim()).filter(Boolean)
   check(
     '推荐卡的做法按步换行（不是挤成一整段）',
@@ -676,14 +685,18 @@ if (chipCount > 0) {
     `${stepsLines.length} 行`,
   )
 
-  // 「查看完整做法 ›」要和「主要食材」共用一行，且贴在卡片右下角。
+  // 「查看完整做法」要和「主要食材」共用一行，且贴在卡片右下角。
   // 它原来独占一行，一张卡白吃 26px —— 而这一轮的目标正是省高度多露一道菜，
   // 它又不是主操作。断言两件事，缺一不可：
   //   ① 入口的顶边在食材那一行之内（同一行），而不是压在它底下；
   //   ② 入口的右边贴近卡片内容区的右边（真的靠右，而不是缩在左边）。
-  const footGeom = await page.locator('.recipe__foot').first().evaluate((el) => {
-    const more = el.querySelector('.recipe__more')
-    const ings = el.querySelector('.recipe__ings')
+  //
+  // 这个结构 1.14.1 从页面模板搬进了 DishCard（`.dishcard__foot`），
+  // 因为「我的」页的推荐卡要用同一套底行。断言跟着搬到组件产出的类名上，
+  // 量的是同一件事，不是放宽也不是删掉。
+  const footGeom = await page.locator('.dishcard__foot').first().evaluate((el) => {
+    const more = el.querySelector('.golink')
+    const ings = el.querySelector('.dishcard__ings')
     const card = el.closest('.recipe')
     const r = more.getBoundingClientRect()
     const i = ings.getBoundingClientRect()
@@ -706,6 +719,21 @@ if (chipCount > 0) {
     footGeom.gapToRight >= 0 && footGeom.gapToRight <= 2,
     `距右内边 ${footGeom.gapToRight.toFixed(1)}px`,
   )
+
+  /*
+   * 记下这张参考卡的外观，供后面「我的」页比对（1.14.1）。
+   *
+   * 用户的要求是「今天吃这个的卡片也很丑，参考图 3 这个 ui」，图 3 就是这张深色卡。
+   * 比对放在「我的」页那一段做，这里只负责把基准量出来。
+   */
+  REF_CARD = await page.locator('.recipe').first().evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return {
+      bg: cs.backgroundImage,
+      radius: cs.borderRadius,
+      h: Math.round(el.getBoundingClientRect().height),
+    }
+  })
 
   await page.locator('.recipe').first().click()
   await page.waitForTimeout(1500)
@@ -1003,6 +1031,32 @@ check('我的页不再提饮食记录', !/饮食记录|今天记了|[0-9]+ 条�
   )
   // 没有哪个 emoji 是 GitHub 标志，这一行必须是画出来的 SVG
   check('GitHub 行用 SVG 图标（不是 emoji）', !!ghRow && ghRow.svg, `svg=${ghRow ? ghRow.svg : '(无)'}`)
+
+  /*
+   * 行尾那个指向右侧的三角，1.14.1 起是画出来的 `ChevronIcon`，不是字符 `›`。
+   *
+   * 用户原话「看做法和查看完整做法的按钮或者是文字提示太丑了」——
+   * `›`（U+203A）在中文字体里落到全角字形上，比旁边的 12px 正文更粗、基线更靠下，
+   * 和菜名、hint 放在一行里怎么也对不齐。四处入口现在共用同一套画出来的箭头。
+   */
+  const rowArrow = await page.evaluate(() => {
+    const a = document.querySelector('.listrow__arrow')
+    if (!a) return null
+    return {
+      tag: a.tagName,
+      path: a.querySelector('path')?.getAttribute('d') || '',
+      // 向右 = 绕原点转 -90°
+      rotated: getComputedStyle(a).transform !== 'none',
+      literal: document.body.innerText.includes('›'),
+    }
+  })
+  check(
+    '列表行的右箭头是画出来的 SVG（不是字符 ›）',
+    !!rowArrow && rowArrow.tag === 'svg' && rowArrow.path === 'M2.5 4.5 6 8l3.5-3.5',
+    rowArrow ? `${rowArrow.tag} path=${rowArrow.path}` : '(没找到 .listrow__arrow)',
+  )
+  check('列表行箭头朝右（转了 -90°）', !!rowArrow && rowArrow.rotated, `rotated=${rowArrow ? rowArrow.rotated : '-'}`)
+  check('整页没有字面的 › 字符', !!rowArrow && !rowArrow.literal, `literal=${rowArrow ? rowArrow.literal : '-'}`)
 }
 
 /*
@@ -1015,8 +1069,8 @@ check('我的页不再提饮食记录', !/饮食记录|今天记了|[0-9]+ 条�
 {
   const s = await page.evaluate(() => {
     const card = document.querySelector('.suggest__card')
-    const name = document.querySelector('.suggest__dish .dishcard__name')
-    const go = document.querySelector('.suggest__go')
+    const name = document.querySelector('.suggest__card .dishcard__name')
+    const go = document.querySelector('.suggest__card .golink')
     return {
       hasSection: !!document.querySelector('.suggest'),
       name: name ? name.innerText.trim() : '',
@@ -1048,7 +1102,7 @@ check('我的页不再提饮食记录', !/饮食记录|今天记了|[0-9]+ 条�
   for (let i = 0; i < 3 && !changed; i++) {
     await page.locator('.suggest__reroll').click()
     await page.waitForTimeout(450)
-    const now = await page.locator('.suggest__dish .dishcard__name').innerText()
+    const now = await page.locator('.suggest__card .dishcard__name').innerText()
     changed = now.trim() !== before
   }
   check('「换一道」能换出一道不同的菜', changed, `起始=${before}`)
@@ -1064,6 +1118,65 @@ check('我的页不再提饮食记录', !/饮食记录|今天记了|[0-9]+ 条�
   await page.locator('.suggest__card button').first().click()
   await page.waitForTimeout(600)
   check('点推荐卡上的星不会跳进详情页', page.url() === beforeClick, `URL=${page.url()}`)
+
+  /*
+   * 推荐卡必须和食材页「最佳匹配」是**同一套外观**（1.14.1）。
+   *
+   * 用户对本轮的原话是「今天吃这个的卡片也很丑，参考图 3 这个 ui」，
+   * 图 3 就是食材页那张深色推荐卡 —— 他要的是照那张卡改，不是另画一张。
+   *
+   * 所以这里量的不是「好看」，是**两张卡一致**。只断底色不够：
+   * 改前的 MyPage 卡是白底 + 42px 粉色整宽底栏，只把底色换成深色，
+   * 「看起来像了」，但高度 266px（详情数据的每步是 60~90 字长段，
+   * 而食材页是 22 字短句），比参考卡高出一半 —— 那条底栏省下来的高度
+   * 又长回去了。所以底行入口、底色、圆角、高度差一起断。
+   */
+  const myCard = await page.locator('.suggest__card').evaluate((el) => {
+    const cs = getComputedStyle(el)
+    const foot = el.querySelector('.golink')
+    const steps = el.querySelector('.dishcard__steps')
+    return {
+      bg: cs.backgroundImage,
+      radius: cs.borderRadius,
+      h: Math.round(el.getBoundingClientRect().height),
+      footText: foot ? foot.innerText.trim() : '',
+      // 底行入口的文字里不能再有字面的 › —— 箭头是画出来的 SVG
+      hasChevron: !!(foot && foot.querySelector('svg')),
+      stepsLines: steps
+        ? steps.innerText.split('\n').map((s) => s.trim()).filter(Boolean).length
+        : 0,
+    }
+  })
+  check(
+    '推荐卡和食材页「最佳匹配」同款深色底',
+    !!REF_CARD && myCard.bg === REF_CARD.bg,
+    `我的=${myCard.bg.slice(0, 46)} / 参考=${REF_CARD ? REF_CARD.bg.slice(0, 46) : '(未取到)'}`,
+  )
+  check(
+    '推荐卡圆角与参考卡一致',
+    !!REF_CARD && myCard.radius === REF_CARD.radius,
+    `${myCard.radius} vs ${REF_CARD ? REF_CARD.radius : '(未取到)'}`,
+  )
+  /*
+   * 高度差放 40px：两张卡的标签行数会差一行（推荐菜的口味标签多寡不定），
+   * 那不是「两套 UI」，是内容本身不同。真正要挡的是「回退成长段落 / 整宽底栏」
+   * —— 那种情况会差 60px 以上（实测 266 vs 173）。
+   */
+  check(
+    '推荐卡高度没有比参考卡高太多（没退回长段落版）',
+    !!REF_CARD && Math.abs(myCard.h - REF_CARD.h) <= 40,
+    `我的=${myCard.h}px / 参考=${REF_CARD ? REF_CARD.h + 'px' : '(未取到)'}`,
+  )
+  check(
+    '推荐卡只露前两步做法（和食材页同一条规则）',
+    myCard.stepsLines >= 1 && myCard.stepsLines <= 2,
+    `${myCard.stepsLines} 行`,
+  )
+  check(
+    '推荐卡的「看做法」用画出来的箭头（不是字符 ›）',
+    myCard.hasChevron && !myCard.footText.includes('›'),
+    `svg=${myCard.hasChevron} text=${myCard.footText}`,
+  )
 }
 
 await shot('08-my')
@@ -1837,6 +1950,28 @@ await shot('09-recipes-filters')
     const linkHref = await page.locator('.plan__link').first().getAttribute('href')
     check('菜名旁有可见的「看做法」入口', /看做法/.test(linkText), `「${linkText}」`)
     check('「看做法」指向菜谱详情页', /#\/recipes\//.test(linkHref ?? ''), linkHref ?? 'null')
+
+    /*
+     * 这个入口的箭头必须是画出来的 SVG，不能是字符 `›`（1.14.1）。
+     *
+     * 用户原话「看做法和查看完整做法的按钮或者是文字提示太丑了」——
+     * `›`（U+203A）在中文字体里落到全角字形上，比旁边的 12px 正文更粗、
+     * 基线更靠下。四处入口（买菜清单 / 食材页推荐卡 / 我的页推荐 / 列表行）
+     * 现在共用 `GoLink.vue`，箭头是 `ChevronIcon` 描出来的。
+     */
+    const chev = await page.locator('.plan__link').first().evaluate((el) => ({
+      svg: !!el.querySelector('svg'),
+      text: el.innerText.trim(),
+      // 文字和箭头之间不能靠空格凑：`justify-content` / gap 之外的空格
+      // 在半角下只有 3px，全角下能到 12px，两边看起来不是一个距离
+      endsWithSpace: /\s$/.test(el.innerText),
+    }))
+    check(
+      '「看做法」的箭头是 SVG 而不是字符 ›',
+      chev.svg && !chev.text.includes('›'),
+      `svg=${chev.svg} text=「${chev.text}」`,
+    )
+    check('「看做法」文字里没有用来凑间距的空格', !chev.endsWithSpace, JSON.stringify(chev.text))
   }
 }
 

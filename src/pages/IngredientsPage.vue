@@ -7,11 +7,13 @@ import { useDishStore, useUiStore } from '@/stores'
 import { MEAL_LABELS } from '@/types'
 import { toggleInArray } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
+import { stepPreview } from '@/utils/dish-text'
 import { ingredientGroupIcon } from '@/utils/ingredient-icon'
 import { recommendByIngredients } from '@/utils/ai'
 import { useDishActions } from '@/composables/useDishActions'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import DishCard from '@/components/DishCard.vue'
+import GoLink from '@/components/GoLink.vue'
 import PageHead from '@/components/PageHead.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import SearchBox from '@/components/SearchBox.vue'
@@ -135,17 +137,6 @@ watch(
   { immediate: true, deep: true },
 )
 
-/**
- * 卡片上只露前两步做法。
- *
- * 这里是「推荐」不是「菜谱」——用户要判断的是「这道菜用得上我这几样东西吗」，
- * 前两步足够看出主料下锅的顺序。五步全铺开，一张卡就从 150px 涨到 300px，
- * 一屏只看得到两道的半张，和这一轮「省卡片高度来显示推荐菜品」正相反。
- * 完整做法在详情页（`/recipes/:id`），卡片底部那条「查看完整做法 ›」就是入口。
- */
-function stepPreview(steps: string): string {
-  return steps.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 2).join('\n')
-}
 
 function toggleIngredient(name: string): void {
   toggleInArray(selected.value, name)
@@ -346,6 +337,8 @@ onMounted(() => {
           :flavor-tags="flavorList(recipe)"
           :category-tags="categoryList(recipe)"
           :meal-labels="mealsOf(recipe).map((m) => MEAL_LABELS[m])"
+          :ingredients="ingredientList(recipe)"
+          :steps="stepPreview(recipe.steps)"
           :badge="index === 0 ? '最佳匹配' : ''"
           :featured="index === 0"
           role="button"
@@ -369,20 +362,21 @@ onMounted(() => {
             />
           </template>
 
-          <p class="recipe__steps">{{ stepPreview(recipe.steps) }}</p>
           <!--
-            食材和「查看完整做法」并成一行：食材靠左、入口靠右。
-            原来入口独占一行，一张卡白吃 26px 高度（含 margin），
-            而这一轮的目标是省高度多露一道菜 —— 它又不是主操作，
-            没有理由占一整行。用 margin-left:auto 顶到右边，
-            而不是给一个假的两列 grid：食材可能很短，grid 会留一段空隙。
+            底行（食材靠左、「查看完整做法」靠右，同一行）现在由 DishCard 排，
+            这一页只把入口塞进 #foot 插槽。
+            这样「我的」页的今日推荐卡用同一个插槽就是同一套排版，
+            不用再抄一遍 flex + baseline + margin-left:auto。
           -->
-          <div class="recipe__foot">
-            <p v-if="recipe.ingredients" class="recipe__ings">
-              <span class="small">主要食材：</span>{{ recipe.ingredients.split('/').join('、') }}
-            </p>
-            <p class="recipe__more">查看完整做法 ›</p>
-          </div>
+          <template #foot>
+            <!--
+              这里不传 `to`，因此 GoLink 渲染成按钮而不是假链接：
+              `recipe` 是 CatalogEntry，只有菜名没有 id，id 要等
+              `openRecipe` 去池里按名字查。整张卡本来就可点（上面那个 role="button"），
+              这个入口是给「不知道卡片能点」的人一个明确的话术。
+            -->
+            <GoLink :light="index === 0" @go="openRecipe(recipe)">查看完整做法</GoLink>
+          </template>
         </DishCard>
       </section>
     </template>
@@ -787,57 +781,4 @@ onMounted(() => {
   flex-shrink: 0;
 }
 
-.recipe__steps {
-  font-size: 13px;
-  color: var(--ink-soft);
-  line-height: 1.6;
-  margin-top: 10px;
-  /*
-   * 一行一步。`steps` 里存的是换行分隔的步骤串，但 <p> 默认折叠换行 ——
-   * 不写这一条，五步会挤成一整段（截图里就是一大坨字）。
-   * pre-line 而不是 pre-wrap：保留换行、但允许自动折行，长句子才不会顶出卡片。
-   */
-  white-space: pre-line;
-}
-
-.recipe--featured .recipe__steps,
-.recipe--featured .recipe__ings {
-  color: #ecd9dd;
-}
-
-.recipe__ings {
-  font-size: 12px;
-  color: var(--muted);
-  /* 食材可能很长（五花肉 / 豆角 / 干辣椒…），入口必须留在右边不被挤走 */
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/*
- * 食材在左、入口在右，同一行。
- * 基线对齐：两边字号不同（12 / 12），用 flex-end 而不是 center ——
- * 中文没有下伸部，「底边对齐」看起来比「居中」更稳。
- */
-.recipe__foot {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-top: 6px;
-}
-
-.recipe__more {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--primary-dark);
-  /* 顶到最右；食材再长也先压食材那一侧 */
-  margin-left: auto;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.recipe--featured .recipe__more {
-  color: #f9b9c8;
-}
 </style>

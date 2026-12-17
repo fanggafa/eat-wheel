@@ -6,8 +6,10 @@ import PageHead from '@/components/PageHead.vue'
 import ListRow from '@/components/ListRow.vue'
 import DishCard from '@/components/DishCard.vue'
 import DishActions from '@/components/DishActions.vue'
+import GoLink from '@/components/GoLink.vue'
 import { pickRandom } from '@/utils/common'
 import { dishIcon, GITHUB_PATH } from '@/utils/dish-icon'
+import { mainIngredientNames, stepPreview } from '@/utils/dish-text'
 import type { Dish } from '@/types'
 import { MEAL_LABELS } from '@/types'
 
@@ -148,6 +150,30 @@ const suggestionMeals = computed(() =>
  */
 const suggestionIcon = computed(() =>
   suggestion.value ? dishIcon(suggestion.value.name, suggestion.value.ingredientTags) : '',
+)
+
+/**
+ * 推荐卡的「主要食材」摘要。
+ *
+ * 传 `suggestion.prep`（一行一项的食材准备）而不是 `ingredientTags`：
+ * 标签是 2~4 个字的粗分类（「猪肉」「蔬菜」），底行那一句要回答的是
+ * 「这道菜要买什么」，读起来得有具体的东西。切法在 `mainIngredients` 里，
+ * 和食材页那张卡同一套 —— 两页的底行必须长得一样。
+ */
+const suggestionIngredients = computed(() =>
+  suggestion.value ? mainIngredientNames(suggestion.value.prep, 3) : [],
+)
+
+/**
+ * 推荐卡的「前两步做法」。
+ *
+ * `mode='titles'`：这里的 `steps` 来自详情数据，每段 60~90 字、且 888 道菜
+ * 全部以「腌制鸡丁：」这样的小标题开头。只留小标题（「腌制鸡丁 · 准备配料」）
+ * 才和食材页那张参考卡一般高 —— 两段正文会把卡撑到 266px。
+ * 切法在 `utils/dish-text.ts`，和食材页共用同一个函数，只是形态参数不同。
+ */
+const suggestionSteps = computed(() =>
+  suggestion.value ? stepPreview(suggestion.value.steps, 2, 'titles') : '',
 )
 
 /** 卡片上的收藏 / 启停动作变了之后，把新对象塞回 suggestion（组件不拥有数据）。 */
@@ -294,39 +320,50 @@ function onSuggestedChanged(fresh: Dish): void {
       </div>
 
       <!--
-        推荐卡直接复用 DishCard —— 图标底托、标签顺序、糖果配色都在组件里，
-        这里再写一张卡片就是第三套实现（用户明确反对过这种做法）。
+        推荐卡用 DishCard 的深色 featured 版本 —— 和食材页「推荐菜品」的第一张
+        （最佳匹配）是同一套外观。用户的原话是「今天吃这个的卡片也很丑，
+        参考图 3 这个 ui」，图 3 就是那张深色卡。
+
+        复用而不是照着抄一遍，是因为这张卡的每一块（图标底托、菜名 + 徽标、
+        糖果标签行、半透明标签配色、深色渐变）本来就都在 DishCard 里。
+        抄一份过来的话，将来改「最佳匹配」徽标的颜色，这两处就又走岔了。
+
         右上角动作位复用 DishActions（星 + 启用开关）。
         注意 DishActions **不传 removable**：这一页不是「整理收藏」的地方，
         点星只该收藏，不该把攒的收藏清掉。
 
         ## 为什么不整张卡包一层 router-link
-        
+
         卡片右上角有两个真按钮（收藏星、启用开关）。`<a>` 里套 `<button>`
         是无效嵌套，而且点星时 click 会冒泡到链接上 —— 用户想收藏，
-        结果被带进了详情页。所以链接只包标题那一段，动作位留在链接外。
+        结果被带进了详情页。所以入口只放在底行右侧那一个 GoLink 上，
+        动作位和它互不包含。
       -->
-      <div v-else class="card suggest__card">
-        <DishCard
-          :name="suggestion.name"
-          :icon="suggestionIcon"
-          :flavor-tags="suggestion.flavorTags"
-          :category-tags="suggestion.categoryTags"
-          :meal-labels="suggestionMeals"
-          class="suggest__dish"
-        >
-          <template #action>
-            <DishActions
-              :dish="suggestion"
-              @toggled="onSuggestedChanged"
-              @favorited="onSuggestedChanged"
-            />
-          </template>
-        </DishCard>
-        <router-link :to="`/recipes/${suggestion.id}`" class="suggest__go">
-          看做法 ›
-        </router-link>
-      </div>
+      <DishCard
+        v-else
+        :name="suggestion.name"
+        :icon="suggestionIcon"
+        :flavor-tags="suggestion.flavorTags"
+        :category-tags="suggestion.categoryTags"
+        :meal-labels="suggestionMeals"
+        :ingredients="suggestionIngredients"
+        :steps="suggestionSteps"
+        featured
+        class="suggest__card"
+      >
+        <template #action>
+          <DishActions
+            :dish="suggestion"
+            flat
+            @toggled="onSuggestedChanged"
+            @favorited="onSuggestedChanged"
+          />
+        </template>
+
+        <template #foot>
+          <GoLink :to="`/recipes/${suggestion.id}`" light>查看完整做法</GoLink>
+        </template>
+      </DishCard>
     </section>
 
     <p class="foot">所有数据只保存在这台设备本地，不上传、不同步、不联网推荐。</p>
@@ -590,41 +627,16 @@ function onSuggestedChanged(fresh: Dish): void {
 }
 
 /*
- * 卡片外壳：DishCard 自带白底 + 描边 + 阴影，所以在它外面不再套 .card 的
- * 视觉，只借它的圆角裁切。这里去掉内层 DishCard 的边框，免得出现双层描边。
- */
-.suggest__card {
-  padding: 0;
-  overflow: hidden;
-}
-
-.suggest__dish {
-  border: none;
-  box-shadow: none;
-  border-radius: 0;
-}
-
-/*
- * 「看做法 ›」压一条整宽的底栏，而不是飘一个按钮。
+ * 推荐卡就是 DishCard 的深色 featured 版，本页不再给它加任何外壳。
  *
- * 它在这张卡里是唯一的前进动作，做成一行可点区域比一个小药丸更好按
- * （手指命中的是一整条，不是一个 60px 的胶囊），也和上面内容用一条
- * 分隔线收口，看得出「这张卡到头了」。
+ * 原来这里有一层 `.card`（白底 + 描边 + 阴影）+ 一个 `.suggest__dish`
+ * 把内层 DishCard 的边框和圆角抵消掉，再加一条整宽的 `.suggest__go` 底栏。
+ * 三层嵌出来的结果是「白卡里套白卡，底下压一条 42px 的粉色横条」——
+ * 用户的原话是「今天吃这个的卡片也很丑，参考图 3 这个 ui」。
+ *
+ * 现在外观全在组件里（和食材页「最佳匹配」那张同一套），这一页只剩一个
+ * margin-bottom（由 `.suggest` 负责）。多留一行样式就是多一处走岔的机会。
  */
-.suggest__go {
-  display: block;
-  padding: 11px 14px;
-  border-top: 1px solid var(--border);
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--primary-dark);
-  text-align: center;
-  text-decoration: none;
-}
-
-.suggest__go:active {
-  background: var(--primary-soft);
-}
 
 /* 抽不出推荐时的空态：说明原因 + 一个出口，不留白 */
 .suggest__empty {

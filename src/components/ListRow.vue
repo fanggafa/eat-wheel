@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChevronIcon from '@/components/ChevronIcon.vue'
 /*
  * 一行「图标 + 标签 + 提示 + 箭头」，可点也可只读。
  *
@@ -36,7 +37,7 @@ const props = withDefaults(
     /** 右侧的说明文字。 */
     hint?: string
     /**
-     * 是否显示末尾的 › 箭头。
+     * 是否显示末尾的右箭头（`ChevronIcon`，不是字符）。
      *
      * 不设默认值（保留 `undefined`）：默认行为是「跟着可点性走」——
      * 有 `to` 就有箭头、只读行就没有。如果在这里写 `arrow: true`，
@@ -110,7 +111,19 @@ const showArrow = computed(() => {
     </span>
     <span class="listrow__label">{{ label }}</span>
     <span v-if="hint" class="listrow__hint">{{ hint }}</span>
-    <span v-if="showArrow" class="listrow__arrow" aria-hidden="true">›</span>
+    <!--
+      折叠箭头统一用画出来的 `ChevronIcon`。
+      原来这里是一个字符 `›`（U+203A），它在中文字体里落到全角字形上 ——
+      比旁边 15px 的标签自然要小，实际却更粗、基线更靠下，
+      和买菜页 `plan__arrow` 那个 SVG 箭头并排看就是两种东西。
+    -->
+    <ChevronIcon
+      v-if="showArrow"
+      class="listrow__arrow"
+      dir="right"
+      :size="12"
+      :weight="2"
+    />
     <!-- 右侧可放开关之类的控件；放了就不该再有箭头 -->
     <slot />
   </component>
@@ -172,10 +185,14 @@ const showArrow = computed(() => {
 }
 
 /* 箭头颜色比正文浅一档：它是「这里能进去」的提示，不是内容 */
+/*
+ * 箭头浅一档：它是「这里能进」的暗示，不是内容。
+ * 尺寸和描边由 ChevronIcon 定，这里只有颜色和一个下压的半像素
+ * （字形箭头天生比 SVG 矮一截，不压下去看着是浮在行的中线上方）。
+ */
 .listrow__arrow {
-  font-size: 20px;
-  line-height: 1;
   color: #d9c3c9;
   flex-shrink: 0;
+  margin-top: 0.5px;
 }
 </style>

@@ -31,15 +31,24 @@ withDefaults(
     open?: boolean
     /** 描边粗细 */
     weight?: number
+    /**
+     * 朝向。`down` 是折叠指示，`right` 是「往这边走」的链接指示。
+     *
+     * 加这个 prop 是因为「看做法 ›」那类入口原先直接写字符 `›` ——
+     * 那个字符在中文字体里会落到全角字形上，比旁边 12px 的字重一圈、
+     * 位置还偏下，和这里这个箭头并排放在一屏里就是两种粗细。
+     * 与其在三处各写一个字符，不如让同一个图标转个方向。
+     */
+    dir?: 'down' | 'right'
   }>(),
-  { size: 12, open: false, weight: 1.8 },
+  { size: 12, open: false, weight: 1.8, dir: 'down' },
 )
 </script>
 
 <template>
   <svg
     class="chevron"
-    :class="{ 'chevron--open': open }"
+    :class="{ 'chevron--open': open, 'chevron--right': dir === 'right' }"
     :viewBox="`0 0 12 12`"
     :width="size"
     :height="size"
@@ -65,5 +74,19 @@ withDefaults(
 
 .chevron--open {
   transform: rotate(180deg);
+}
+
+/*
+ * 朝右：把朝下那张图逆时针转 90°。
+ * 转的是整个 svg，不是改 path —— 两条路径各写一遍就会出现
+ * 「折叠箭头改了粗细、链接箭头没跟上」这类只改一半的问题。
+ */
+.chevron--right {
+  transform: rotate(-90deg);
+}
+
+/* 万一将来出现「既 open 又 right」，open 的 180° 优先，别叠成随机角度 */
+.chevron--right.chevron--open {
+  transform: rotate(90deg);
 }
 </style>
