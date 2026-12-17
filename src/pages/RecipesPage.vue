@@ -6,6 +6,8 @@ import { CATEGORY_TAGS, FLAVOR_TAGS, MEAL_LABELS, type Dish } from '@/types'
 import { candyClass } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
 import DishCard from '@/components/DishCard.vue'
+import PageHead from '@/components/PageHead.vue'
+import SearchBox from '@/components/SearchBox.vue'
 import DishActions from '@/components/DishActions.vue'
 import FavoriteToggle from '@/components/FavoriteToggle.vue'
 
@@ -147,17 +149,11 @@ onMounted(() => {
 
 <template>
   <div class="page">
-    <header class="page-head">
-      <div>
-        <h1 class="page-head__title">我的菜谱</h1>
-        <p class="page-head__sub">收藏的做法，随时翻出来照着做</p>
-      </div>
-    </header>
+    <!-- 页面头部统一走 PageHead（1.12.0），字号/间距只在那里定义一次。 -->
+    <PageHead title="菜谱" subtitle="收藏的做法，随时翻出来照着做" />
 
-    <div class="search">
-      <span class="search__icon">🔍</span>
-      <input v-model="keyword" class="search__input" type="search" placeholder="搜索菜名或食材" />
-    </div>
+    <!-- 搜索框统一走 SearchBox（1.12.0），和食材页共用一套。 -->
+    <SearchBox v-model="keyword" placeholder="搜索菜名或食材" label="搜索菜谱" />
 
     <div v-if="hasAnyRecipe" class="filters">
       <!--
@@ -417,47 +413,17 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.page-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 2px 14px;
-}
+/*
+ * `.page-head` 的三个类已经搬进 `PageHead.vue`（1.12.0）。
+ * 之前这里和 `IngredientsPage.vue` 各存了一份一模一样的 22px/800 + 13px/--muted，
+ * 改一处就得记得改两处 —— 现在只留组件里那一份。
+ */
 
-.page-head__title {
-  font-size: 22px;
-  font-weight: 800;
-}
-
-.page-head__sub {
-  font-size: 13px;
-  color: var(--muted);
-  margin-top: 2px;
-}
-
-.search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--card);
-  border: 1px solid rgba(249, 185, 200, 0.45);
-  border-radius: 14px;
-  padding: 0 14px;
-  box-shadow: var(--shadow);
-}
-
-.search__icon {
-  font-size: 14px;
-}
-
-.search__input {
-  flex: 1;
-  border: none;
-  outline: none;
-  padding: 12px 0;
-  background: transparent;
-}
+/*
+ * `.search` / `.search__icon` / `.search__input` 三个类已删除（1.12.0）
+ * —— 它们和 IngredientsPage 里那份逐字相同（连 16 行 CSS 都是复制的），
+ * 现在统一走 `SearchBox.vue`。
+ */
 
 .filters {
   margin-top: 14px;

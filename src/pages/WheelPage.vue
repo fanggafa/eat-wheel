@@ -5,14 +5,17 @@ import WheelCanvas from '@/components/WheelCanvas.vue'
 import FilterDrawer from '@/components/FilterDrawer.vue'
 import DishActions from '@/components/DishActions.vue'
 import DishCard from '@/components/DishCard.vue'
+import PageHead from '@/components/PageHead.vue'
 import FavoriteToggle from '@/components/FavoriteToggle.vue'
 import { useDishStore, useUiStore } from '@/stores'
-import { MEAL_LABELS, type Dish, type MealTime, type WheelFilters } from '@/types'
+import { useListStore } from '@/stores/list'
+import { MEAL_LABELS, MEAL_ORDER, type Dish, type MealTime, type WheelFilters } from '@/types'
 import { pickRandom, shuffle } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
 
 const router = useRouter()
 const dishStore = useDishStore()
+const listStore = useListStore()
 
 const ui = useUiStore()
 
@@ -169,6 +172,8 @@ function handleSpinEnd(_item: string, index: number): void {
   const dish = wheelDishes.value[index]
   if (dish) {
     resultDish.value = dish
+    // 新结果一定还没记过 —— 不清的话上一道的「已记下」会把按钮锁死
+    resetSaveState()
   } else {
     // 盘面和这次转动对不上了（中途被重摆），这次结果作废，让用户重转
     resultDish.value = null
@@ -280,6 +285,53 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && resultDish.value) closeResult()
 }
 
+/**
+ * 「记下来」：把这道菜记进清单。
+ *
+ * 餐次按当前时间猜一个初值，用户点一下就能改 —— 弹一个「请选择餐次」
+ * 的对话框太重了，多数时候猜得对。猜错也只是便签分组位置不对，
+ * 食材一模一样，不值得为它多一次点击。
+ *
+ * 记完不关结果卡：用户可能还想「看做法」或者接着转。
+ * 用 toast + 按钮变「已记下」表示成功，比关掉卡片更有交代。
+ */
+function guessMeal(): MealTime {
+  const h = new Date().getHours()
+  if (h < 10) return 'breakfast'
+  if (h < 15) return 'lunch'
+  if (h < 21) return 'dinner'
+  return 'snack'
+}
+
+const pickedMeal = ref<MealTime>(guessMeal())
+const savedPlanId = ref<string | null>(null)
+
+const mealOptions = MEAL_ORDER
+
+function pickSaveMeal(meal: MealTime): void {
+  pickedMeal.value = meal
+}
+
+async function saveToList(): Promise<void> {
+  const dish = resultDish.value
+  if (!dish || savedPlanId.value) return
+  try {
+    const plan = await listStore.addPlan(
+      { id: dish.id, name: dish.name, prep: dish.prep, ingredientTags: dish.ingredientTags },
+      pickedMeal.value,
+    )
+    savedPlanId.value = plan.id
+    ui.showToast(`已记下「${dish.name}」，去「买菜」看要买什么`)
+  } catch {
+    ui.showToast('记录失败，请重试')
+  }
+}
+
+/** 转出新的结果时清掉上一条的「已记下」状态，否则按钮会一直是灰的。 */
+function resetSaveState(): void {
+  savedPlanId.value = null
+  pickedMeal.value = guessMeal()
+}
 onMounted(async () => {
   resize()
   window.addEventListener('resize', resize)
@@ -301,19 +353,21 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page wheel-page">
-    <header class="hero">
-      <div class="hero__main">
-        <div class="hero__titlerow">
-          <h1 class="hero__title">
-            <img class="hero__logo" src="/icons/favicon.svg" alt="" width="26" height="26" />
-            <span>今天吃什么</span>
-          </h1>
-          <!-- 版本徽章贴在标题的右下角，读起来是标题的脚注，不飘到屏幕最右上角去。 -->
-          <span class="hero__version">v{{ version }}</span>
-        </div>
-        <p class="hero__sub">转一下，交给运气决定</p>
-      </div>
-    </header>
+    <!--
+      页面头部统一走 `PageHead`（1.12.0）。
+
+      这里原本是 `.hero__title` 一整套：24px 渐变字 + logo + 版本徽章。
+      食材页 22px、菜谱页 22px（从食材页复制的一份）、我的页 21px 彩色底卡 ——
+      四个 tab 页并排看字号颜色留白全不一样，而**没有一处是故意的**。
+      用户的原话是「几个页面的都不统一啊」。
+
+      现在字号、间距、徽章位置只在 `PageHead` 里定义一次。
+      渐变字仍然只在这里出现（通过 title 插槽）：品牌色浓在第一屏，
+      四页都渐变等于没有强调。
+    -->
+    <PageHead icon="/icons/favicon.svg" :badge="`v${version}`" subtitle="转一下，交给运气决定">
+      <template #title><span class="wheel-brand">今天吃什么</span></template>
+    </PageHead>
 
     <!--
       转动期间禁掉筛选入口。
@@ -499,6 +553,42 @@ onBeforeUnmount(() => {
                 <DishActions flat :dish="resultDish" @toggled="onDishChanged" @favorited="onDishChanged" />
               </div>
 
+              <!--
+                「记下来」+ 餐次选择。
+
+                这一块是采购清单的入口：转盘替用户做了决定，决定之后紧接着
+                就是「那要买什么」。早先抽完只能看做法，想买菜得自己记，
+                转盘到超市之间断了。
+
+                餐次用小胶囊而不是下拉框：一共四个餐次，全部摊开比藏进
+                下拉里少一次点击，也不需要处理「下拉打开时点外面关掉」。
+              -->
+              <div class="result__save">
+                <div class="result__meals" role="group" aria-label="记到哪一餐">
+                  <button
+                    v-for="meal in mealOptions"
+                    :key="meal"
+                    type="button"
+                    class="result__meal"
+                    :class="{ 'result__meal--on': meal === pickedMeal }"
+                    :aria-pressed="meal === pickedMeal"
+                    :disabled="!!savedPlanId"
+                    @click="pickSaveMeal(meal)"
+                  >
+                    {{ MEAL_LABELS[meal] }}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="btn result__save-btn"
+                  :class="savedPlanId ? 'result__save-btn--done' : 'result__save-btn--idle'"
+                  :disabled="!!savedPlanId"
+                  @click="saveToList"
+                >
+                  {{ savedPlanId ? '已记下' : '记下来，去买菜' }}
+                </button>
+              </div>
+
               <button type="button" class="result__again" @click="closeResult">不是这道，回转盘再转</button>
             </DishCard>
           </section>
@@ -526,72 +616,21 @@ onBeforeUnmount(() => {
   flex-direction: column;
 }
 
-.hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 2px 14px;
-}
-
-.hero__main {
-  min-width: 0;
-}
-
-/* 标题 + 版本徽章同一行。徽章贴标题的右下角：
-   底部对齐到标题行的下沿，读起来是「标题的脚注」，不会顶到第一行上方去。 */
-.hero__titlerow {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.hero__title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 24px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
-}
-
-/* 标题文字单独包一层：渐变文字靠 background-clip，
-   如果外层还放着 <img>，图标也会被裁成透明。 */
-.hero__title span {
+/*
+ * 品牌字的渐变。
+ *
+ * 只在这一页出现（通过 `PageHead` 的 title 插槽）。渐变靠 background-clip，
+ * 所以文字必须单独包一层 span —— 直接挂在 `.page-head__title` 上会把
+ * 旁边的图标也裁成透明。
+ *
+ * 颜色是固定的三段（树莓 → 蜜桃 → 金），没有跟 CSS 变量走：
+ * 主题色可以换，但首页这个「品牌签名」换掉就不像同一个 app 了。
+ */
+.wheel-brand {
   background: linear-gradient(120deg, #c93e60 0%, #e0805f 60%, #c9a13f 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-}
-
-.hero__logo {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  flex-shrink: 0;
-  /* 图标自带粉色圆角底，加深一点点阴影才不会被浅色页面背景吃掉边缘 */
-  box-shadow: 0 2px 8px rgba(201, 62, 96, 0.22);
-}
-
-.hero__version {
-  flex-shrink: 0;
-  /* 贴标题右下角：align-items:flex-end 已经把它压到行底，
-     再留 3px 让它别和标题的降部粘在一起。 */
-  margin-bottom: 3px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  color: var(--primary-dark);
-  background: var(--primary-soft);
-  border-radius: 999px;
-  padding: 1px 8px;
-  opacity: 0.9;
-}
-
-.hero__sub {
-  font-size: 13px;
-  color: var(--muted);
-  margin-top: 2px;
 }
 
 /*
@@ -987,5 +1026,87 @@ onBeforeUnmount(() => {
   font-size: 16px;
   font-weight: 700;
   border-radius: 13px;
+}
+
+/*
+ * 「记下来」这一块。
+ *
+ * 紧跟在主动作下面，中间留 14px：比 `.result__actions` 里两个按钮之间的
+ * 10px 松一点，表明这是另一组动作，而不是「看做法」的兄弟按钮。
+ */
+.result__save {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+/*
+ * 餐次小胶囊排一行，四个均分。
+ *
+ * 用 `flex: 1` 均分而不是 `gap` + 自适应宽度：四个标签都是两个字
+ * （早餐/午餐/晚餐/夜宵），自适应宽度会得到四个一模一样宽的按钮，
+ * 均分反而更省事，也不会因为将来加一个「下午茶」就整排错位。
+ */
+.result__meals {
+  display: flex;
+  gap: 7px;
+}
+
+.result__meal {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 2px;
+  font-size: 13px;
+  border-radius: 9px;
+  /*
+   * 深色卡上的未选中态：半透明白底 + 浅字。
+   * 不用 `--fill`（浅粉）—— 那在深色卡上会跳出来像四个亮块。
+   */
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.72);
+  border: 1px solid transparent;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+/* 选中态：白底深字，一眼看出记到哪一餐 */
+.result__meal--on {
+  background: #fff;
+  color: var(--accent-ink);
+  font-weight: 700;
+  border-color: #fff;
+}
+
+.result__meal:disabled {
+  opacity: 0.5;
+}
+
+/*
+ * 「记下来」按钮：比「看做法」矮一档（42px vs 48px），而且是**描边**不是实心粉。
+ *
+ * 一版这里用了 `btn--primary`，截图一看两个实心粉块上下摞着，一样重 ——
+ * 用户会停在卡片上犹豫「我到底该点哪个」。主决定是「看做法」（用户刚抽到
+ * 一道菜，第一反应是看看怎么做），「记下来」是顺手才做的下一步。
+ * 描边把第二条路径降一档，同时仍然看得见、点得到。
+ */
+.result__save-btn {
+  height: 42px;
+  font-size: 15px;
+  font-weight: 700;
+  border-radius: 12px;
+}
+
+.result__save-btn--idle {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+}
+
+/* 已记下：去掉边框的存在感，弱化成「状态」而不是「可点的按钮」 */
+.result__save-btn--done {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.26);
 }
 </style>

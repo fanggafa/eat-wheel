@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import TopBar from '@/components/TopBar.vue'
+import ListRow from '@/components/ListRow.vue'
 import { useInstall } from '@/composables/useInstall'
 import { useDishStore, useUiStore } from '@/stores'
 
@@ -193,11 +194,7 @@ const storageHint = computed(
     <section class="group">
       <h2 class="group__title">数据</h2>
       <div class="card group__body">
-        <div class="row row--static">
-          <span class="row__icon">💾</span>
-          <span class="row__label">本地数据</span>
-          <span class="row__hint">{{ storageHint }}</span>
-        </div>
+        <ListRow icon="💾" label="本地数据" :hint="storageHint" />
       </div>
       <!--
         「清空饮食记录」1.9.5 删掉了：饮食记录功能整体下架，
@@ -209,11 +206,7 @@ const storageHint = computed(
     <section class="group">
       <h2 class="group__title">关于</h2>
       <div class="card group__body">
-        <div class="row row--static">
-          <span class="row__icon">🎯</span>
-          <span class="row__label">今天吃什么</span>
-          <span class="row__hint">v{{ version }}</span>
-        </div>
+        <ListRow icon="🎯" label="今天吃什么" :hint="`v${version}`" />
       </div>
       <p class="group__note">转一下，交给运气决定。</p>
     </section>
@@ -236,56 +229,15 @@ const storageHint = computed(
   padding: 4px 16px;
 }
 
-.row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 52px;
-  padding: 8px 0;
-  text-align: left;
-}
-
-.row + .row {
-  border-top: 1px solid var(--border);
-}
-
-.row:disabled {
-  cursor: default;
-}
-
-.row--static {
-  cursor: default;
-}
-
-.row__icon {
-  font-size: 18px;
-  width: 26px;
-  text-align: center;
-}
-
-.row__label {
-  flex: 1;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.row__hint {
-  font-size: 12px;
-  color: var(--muted);
-  max-width: 52%;
-  text-align: right;
-}
-
-.row__arrow {
-  color: #d9c3c9;
-  font-size: 20px;
-  line-height: 1;
-}
-
-.row--danger .row__label {
-  color: var(--danger);
-}
+/*
+ * `.row` / `.row__icon` / `.row__label` / `.row__hint` 四个类已删除（1.12.0）
+ * —— 它们和 MyPage 的 `.menu__*` 是同一套东西的两份实现，
+ * min-height 52px、gap 10px、`+` 兄弟 1px 分隔线都逐字一样。
+ * 现在统一走 `ListRow.vue`。
+ *
+ * `.row--danger` 和 `.row__arrow` 也一并删了：它们从来没有被任何模板引用过，
+ * 是早期「清空数据」按钮留下的残骸（该按钮 1.9.5 就已经下架）。
+ */
 
 /* —— 安装指引 ——
    整块手风琴：收起时只占一行「装成 App，离线也能刷 / 各端步骤」，

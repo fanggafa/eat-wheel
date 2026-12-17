@@ -9,6 +9,9 @@ dist-ssr/
 shots/
 shot/
 live-*.png
+# 调试截图常直接落在仓库根目录（shot-shop.png / shot-dense.png），
+# 前面那几条只覆盖目录和 live- 前缀，这类会漏网被 git add -A 收进来。
+shot-*.png
 
 # logs
 *.log

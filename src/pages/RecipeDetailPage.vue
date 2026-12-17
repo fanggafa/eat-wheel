@@ -5,6 +5,7 @@ import { useDishStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, MEAL_ORDER } from '@/types'
 import { candyClass } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
+import { PREP_GROUP_LABELS, groupPrep } from '@/utils/shopping'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import TopBar from '@/components/TopBar.vue'
 import DishActions from '@/components/DishActions.vue'
@@ -38,7 +39,33 @@ const plainLines = (v: string): string[] =>
     .map((s) => s.trim())
     .filter(Boolean)
 
-const prepLines = computed(() => plainLines(recipe.value?.prep ?? ''))
+/*
+ * 食材准备按用途分组：主料 / 配菜 / 调料 / 其他。
+ *
+ * 分组逻辑在 `@/utils/shopping` 里，**买菜页用的是同一个函数** ——
+ * 用户的原话是「食材准备没分类，能不能分为主菜，配菜，调料，其他等等几项，
+ * 然后买菜那边关联就可以按分类来确定需要购买的菜品」。
+ * 两边各写一套的话，详情页说番茄是主料、买菜页说它是配菜，迟早对不上。
+ *
+ * 原来这里有一个 `prepLines`（整段 prep 平铺成行），1.13.0 删掉了：
+ * 分组之后模板改用 `prepSections`，留着它没人读，只是死代码。
+ */
+const prepGroups = computed(() =>
+  groupPrep(
+    recipe.value?.prep ?? '',
+    recipe.value?.ingredientTags ?? []
+  )
+)
+
+/** 只要有内容的组才渲染 —— 番茄炒蛋不该出现一个空的「配菜」标题。 */
+const prepSections = computed(() =>
+  PREP_GROUP_LABELS.map(({ key, label }) => ({ key, label, items: prepGroups.value[key] })).filter(
+    (s) => s.items.length > 0
+  )
+)
+
+/** 食材总项数，显示在标题右边。 */
+const prepCount = computed(() => prepSections.value.reduce((n, s) => n + s.items.length, 0))
 
 const steps = computed(() => plainLines(recipe.value?.steps ?? '').map(splitTitle))
 
@@ -153,10 +180,20 @@ onMounted(() => {
       </section>
 
       <section class="card block">
-        <h3 class="block__title">食材准备</h3>
-        <ul v-if="prepLines.length" class="prep">
-          <li v-for="(item, i) in prepLines" :key="i" class="prep__item">{{ item }}</li>
-        </ul>
+        <h3 class="block__title">
+          食材准备
+          <span v-if="prepCount" class="block__count">{{ prepCount }} 项</span>
+        </h3>
+        <template v-if="prepCount">
+          <div v-for="section in prepSections" :key="section.key" class="prepgroup">
+            <h4 class="prepgroup__title">{{ section.label }}</h4>
+            <ul class="prep">
+              <li v-for="(item, i) in section.items" :key="i" class="prep__item">
+                {{ item.rawName }}<template v-if="item.amount">：{{ item.amount }}</template>
+              </li>
+            </ul>
+          </div>
+        </template>
         <p v-else-if="recipe.ingredientTags.length" class="block__text">{{ recipe.ingredientTags.join('、') }}</p>
         <p v-else class="muted small">还没有填写食材</p>
       </section>
@@ -289,6 +326,36 @@ onMounted(() => {
   font-size: 15px;
   font-weight: 700;
   margin-bottom: 8px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+/* 「7 项」计数：跟在标题后面，比标题轻一档，不抢视线 */
+.block__count {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/*
+ * 食材准备的分组（1.13.0）。
+ *
+ * 组与组之间只留 10px 空隙，不加分割线 —— 每道菜平均 7 项、
+ * 分到 3~4 个组里，每组就一两行，画线会比内容还密。
+ * 靠小标题的字号/颜色分层次就够了，和菜谱页的 `.block__title` 是同一套思路。
+ */
+.prepgroup + .prepgroup {
+  margin-top: 10px;
+}
+
+.prepgroup__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  margin-bottom: 2px;
 }
 
 .block__text {

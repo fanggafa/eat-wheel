@@ -1,34 +1,53 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { Dish } from '@/types'
+import type { Dish, PlanCheck, PlanEntry } from '@/types'
 import { buildPresetDishes, SEED_VERSION } from './seed'
 
 /**
- * 库结构 v3：只剩 dishes 一张表。
+ * 库结构 v4：dishes + plans + checks。
  *
- * v2 里还有一张 mealLogs（饮食记录）。1.9.5 把整条「记录」链路删了 ——
- * 记录页、记一笔、结果卡上的「就吃这个」、设置页的清空记录，全都去掉了。
- * 表留着没有读者，只会在每次升级时白跑一遍，所以 v3 直接丢弃。
+ * v3 只有 dishes 一张表。v4 加的是「清单」功能的两张表：
+ *   - `plans`  「这顿吃什么」便签（记下要做的菜）
+ *   - `checks` 每个食材的买入勾选状态
  *
- * v1 的 recipes 表在 v2 就删过了，理由同理：做法并入 Dish 之后，
- * 同一道菜不该有两份记录、两个 id。
+ * 为什么不用 localStorage 存这两个：便签里的 prep 一条就几百字节，
+ * 十几条就接近 localStorage 的软上限，而且 localStorage 是同步写、
+ * 写满会抛异常。IndexedDB 本来就在这儿，多两张表不增加任何成本。
+ *
+ * 两张表都**不做级联删除**：删便签时由 store 一并清掉它的 checks
+ * （见 `stores/list.ts` 的 `removePlan`）。索引在下面按 planId 建，
+ * 这样清一条便签的勾选是一次范围查询，不用全表扫。
  */
 interface EatWheelDB extends DBSchema {
   dishes: {
     key: string
     value: Dish
   }
+  plans: {
+    key: string
+    value: PlanEntry
+  }
+  checks: {
+    key: string
+    value: PlanCheck
+    indexes: { 'by-plan': string }
+  }
 }
 
 const DB_NAME = 'what-to-eat-db'
-const DB_VERSION = 3
+const DB_VERSION = 4
 const SEED_KEY = 'what-to-eat-seed-version'
 
 let dbPromise: Promise<IDBPDatabase<EatWheelDB>> | null = null
 
-export function getDB(): Promise<IDBPDatabase<EatWheelDB>> {
-  if (!dbPromise) {
-    dbPromise = openDB<EatWheelDB>(DB_NAME, DB_VERSION, {
-      upgrade(db, oldVersion) {
+/**
+ * 打开数据库时的升级配置。
+ *
+ * 抽成常量是因为它要用两遍：一次正常打开，一次在「缺表」时抬版本号重开
+ * （见 `openWithRequiredStores`）。两份复制粘贴的话，将来加一张新表
+ * 很容易只改了一处 —— 而那一处正好是很少走到的那条自愈路径。
+ */
+const upgradeOptions: Parameters<typeof openDB<EatWheelDB>>[2] = {
+  upgrade(db, oldVersion) {
         // v1 → v2：菜谱并入菜品，旧的 recipes 表不再需要
         if (oldVersion < 2) {
           const stale = db as unknown as {
@@ -59,20 +78,39 @@ export function getDB(): Promise<IDBPDatabase<EatWheelDB>> {
         if (!db.objectStoreNames.contains('dishes')) {
           db.createObjectStore('dishes', { keyPath: 'id' })
         }
-      },
-      /*
-       * 被别的标签页挡住升级 / 连接意外断开时，把缓存清掉。
-       *
-       * 不清的话 `dbPromise` 会一直握着一个已失效的连接：
-       * 之后每次读写都抛 `InvalidStateError`，而所有调用方都以为库还好好的。
-       */
-      terminated() {
-        dbPromise = null
-      },
-      blocked() {
-        dbPromise = null
-      },
-    })
+        /*
+         * v3 → v4：清单功能的两张表。
+         *
+         * 用 `contains` 判断而不是只看 oldVersion，是为了兼容「表已经存在
+         * 但版本号没变」的异常状态（比如升级事务中途被打断，IndexedDB
+         * 会回滚版本号但个别浏览器的行为不完全一致）。多做一次判断没有成本。
+         */
+        if (!db.objectStoreNames.contains('plans')) {
+          db.createObjectStore('plans', { keyPath: 'id' })
+        }
+      if (!db.objectStoreNames.contains('checks')) {
+        const store = db.createObjectStore('checks', { keyPath: 'id' })
+        // 删便签时按 planId 一次清掉它的勾选，不扫全表
+        store.createIndex('by-plan', 'planId')
+      }
+  },
+  /*
+   * 被别的标签页挡住升级 / 连接意外断开时，把缓存清掉。
+   *
+   * 不清的话 `dbPromise` 会一直握着一个已失效的连接：
+   * 之后每次读写都抛 `InvalidStateError`，而所有调用方都以为库还好好的。
+   */
+  terminated() {
+    dbPromise = null
+  },
+  blocked() {
+    dbPromise = null
+  },
+}
+
+export function getDB(): Promise<IDBPDatabase<EatWheelDB>> {
+  if (!dbPromise) {
+    dbPromise = openWithRequiredStores()
     /*
      * 失败不要缓存。
      *
@@ -87,6 +125,89 @@ export function getDB(): Promise<IDBPDatabase<EatWheelDB>> {
     })
   }
   return dbPromise
+}
+
+/**
+ * 必须存在的三张表。少任何一张，对应的功能就会整块失效。
+ *
+ * 这三张表现在都由 `upgrade` 里的 `if (!contains)` 创建，而 `upgrade`
+ * **只在版本号变化时才会执行**。所以一旦出现「版本号已经推到 4、表却没建出来」
+ * 的库，就再也不会被修好 —— 表现就是「买菜」页永远显示
+ * 「买菜清单读取失败，请刷新页面重试」，刷新一百次也没用
+ * （`getAll('plans')` 每次都抛 `NotFoundError`，而版本号根本没变，
+ * upgrade 没有理由再跑一次）。
+ *
+ * 这种库怎么来的：升级事务在别的标签页被 `blocked`、或开发中途改过
+ * `DB_VERSION` 又回退过，都可能留下「版本号涨了、表没跟上」的中间态。
+ * 用户侧看到的就是一个修不好的坏页面。
+ */
+const REQUIRED_STORES = ['dishes', 'plans', 'checks'] as const
+
+/**
+ * 打开数据库，并保证三张表都在。
+ *
+ * 缺表时**先把版本号再抬一格**，逼 `upgrade` 重跑一次 —— 这是 IndexedDB
+ * 里唯一能补建表的办法（不能在已有连接上直接 `createObjectStore`，
+ * 那会抛 `InvalidStateError`）。`upgrade` 里全是 `if (!contains)` 判断，
+ * 所以多跑一次是幂等的，已有的表和数据都不受影响。
+ *
+ * 只在真的缺表时才多开一次库；正常情况下和以前完全一样，只有一次 open。
+ */
+async function openWithRequiredStores(): Promise<IDBPDatabase<EatWheelDB>> {
+  /*
+   * 先问一句「盘上那个库现在是多少版」，再决定用什么版本号打开。
+   *
+   * 不能无脑 `openDB(DB_NAME, DB_VERSION)`：如果用户设备上的库版本**比代码里的
+   * `DB_VERSION` 还高**（装过更新版本又回退、或在两个分支间来回切过），
+   * 用低版本号打开会直接抛 `VersionError` —— 连 open 都失败，
+   * 下面「缺表就抬版本号自愈」的逻辑根本没机会执行（那份注释写着它能处理
+   * 这种情况，但实际执行不到，是个假承诺）。
+   *
+   * 拿库的真实版本要用一次「不带版本号的 open」：它不会触发任何升级，
+   * 只是把现有连接打开读一下 `version`，读完立刻关掉。
+   * 库不存在时这个 open 会建一个空库（版本 1、没有任何表），
+   * 随后正常流程会把它升到 `DB_VERSION` 并建齐所有表 —— 结果一样。
+   */
+  const current = await probeDbVersion()
+  const target = Math.max(DB_VERSION, current)
+
+  const db = await openDB<EatWheelDB>(DB_NAME, target, upgradeOptions)
+  const missing = REQUIRED_STORES.filter((s) => !db.objectStoreNames.contains(s))
+  if (!missing.length) return db
+
+  /*
+   * 缺表：关掉当前连接，用「库当前版本 + 1」重新打开，强制触发 upgrade。
+   *
+   * 以库自己的版本为基准（而不是 `target`），是为了不管上面那次 open
+   * 是「正常升级」还是「版本已经够高、什么都没做」，抬一格都必定大于现有版本。
+   * `upgrade` 里全是 `if (!contains)` 判断，所以多跑一次是幂等的，
+   * 已有的表和数据都不受影响。
+   */
+  const nextVersion = db.version + 1
+  db.close()
+  return openDB<EatWheelDB>(DB_NAME, nextVersion, upgradeOptions)
+}
+
+/**
+ * 读一下盘上那个库的真实版本；库不存在就返回 0。
+ *
+ * 不带版本号的 `open` 不会触发 upgrade，所以这一步对用户数据是纯只读的。
+ * 读完必须 `close()` —— 不关的话它会一直占着一个连接，后面带版本号的
+ * `open` 升级时会被自己挡住（`blocked`），表现是买菜页卡在加载中。
+ */
+function probeDbVersion(): Promise<number> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(0)
+  return new Promise((resolve) => {
+    const req = indexedDB.open(DB_NAME)
+    req.onsuccess = () => {
+      const v = req.result.version
+      req.result.close()
+      resolve(v)
+    }
+    // 无痕模式、配额满、被别的标签页卡住 —— 都当「不知道」，交给正常流程去试
+    req.onerror = () => resolve(0)
+    req.onblocked = () => resolve(0)
+  })
 }
 
 /**
@@ -184,4 +305,51 @@ export async function deleteDish(id: string): Promise<void> {
   if (!dish) return
   if (dish.isPreset) throw new Error('预设菜品不可删除')
   await db.delete('dishes', id)
+}
+
+// —— plans（这顿吃什么便签）——
+export async function getAllPlans(): Promise<PlanEntry[]> {
+  const db = await getDB()
+  return db.getAll('plans')
+}
+
+export async function putPlan(plan: PlanEntry): Promise<void> {
+  const db = await getDB()
+  await db.put('plans', plan)
+}
+
+/**
+ * 删一条便签，连同它的所有勾选状态。
+ *
+ * 两件事必须在**同一个事务**里：分两次写的话，中间崩了就会留下一批
+ * 找不到归属的 checks 记录 —— 它们不会被任何界面读到，却一直占着空间，
+ * 而且 planId 是随机串，永远不会被复用，所以谁也不会来清理它们。
+ */
+export async function deletePlan(id: string): Promise<void> {
+  const db = await getDB()
+  const tx = db.transaction(['plans', 'checks'], 'readwrite')
+  await tx.objectStore('plans').delete(id)
+  const keys = await tx.objectStore('checks').index('by-plan').getAllKeys(id)
+  for (const key of keys) await tx.objectStore('checks').delete(key)
+  await tx.done
+}
+
+// —— checks（采购勾选）——
+export async function getAllChecks(): Promise<PlanCheck[]> {
+  const db = await getDB()
+  return db.getAll('checks')
+}
+
+export async function putCheck(check: PlanCheck): Promise<void> {
+  const db = await getDB()
+  await db.put('checks', check)
+}
+
+/** 清空一条便签的全部勾选（清单页的「全部重来」）。 */
+export async function clearChecksOfPlan(planId: string): Promise<void> {
+  const db = await getDB()
+  const tx = db.transaction('checks', 'readwrite')
+  const keys = await tx.store.index('by-plan').getAllKeys(planId)
+  for (const key of keys) await tx.store.delete(key)
+  await tx.done
 }

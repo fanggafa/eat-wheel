@@ -14,6 +14,12 @@ const routes: RouteRecordRaw[] = [
     meta: { nav: true, title: '食材选做法' },
   },
   {
+    path: '/list',
+    name: 'list',
+    component: () => import('@/pages/ShoppingPage.vue'),
+    meta: { nav: true, title: '买菜' },
+  },
+  {
     path: '/recipes',
     name: 'recipes',
     component: () => import('@/pages/RecipesPage.vue'),

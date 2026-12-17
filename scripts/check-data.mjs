@@ -74,16 +74,37 @@ const tagList = (() => {
   const m = types.match(/export const INGREDIENT_TAGS = \[([^\]]*)\]/)
   return m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : []
 })()
-if (!bigTitles.length || !tagList.length) {
-  fail('没能解析出食材大类或 INGREDIENT_TAGS')
+/*
+ * 食材表的大类 ⊇ INGREDIENT_TAGS。
+ *
+ * 早先这里是**一一对应**：两边名字必须完全相同。那时食材表只收做菜的主料，
+ * 每个大类都对应一个菜谱筛选轴，所以一一对应是成立的。
+ *
+ * 现在食材表多了「调料」——用户的要求是「调料也是很关键的食材，食材页面
+ * 需要补充所有菜谱里面提到的调料和配菜」。但调料**永远不会是任何一道菜的
+ * 主料**，`ingredientTags` 里没有它，于是它筛不出菜；
+ * 一一对应就会把「调料」判成错，`筛不出任何菜` 那条也会连着挂。
+ *
+ * 所以改成包含关系：食材表可以有**比筛选轴更多**的大类（调料就是），
+ * 但反过来不行 —— `INGREDIENT_TAGS` 里的大类必须有分组，否则候选池分桶
+ * 会掉进「其他」，那一整类菜在转盘上就抽不到了。
+ */
+const missingTag = bigTitles.filter((t) => !tagList.includes(t))
+const missingGroup = tagList.filter((t) => !bigTitles.includes(t))
+const extraGroup = missingTag
+if (!missingGroup.length) {
+  const extra = extraGroup.length ? `，另有 ${extraGroup.join('、')} 只进食材页、不进筛选轴` : ''
+  ok(`食材大类覆盖 INGREDIENT_TAGS（${tagList.length} 个筛选轴${extra}）`)
 } else {
-  const missingTag = bigTitles.filter((t) => !tagList.includes(t))
-  const missingGroup = tagList.filter((t) => !bigTitles.includes(t))
-  if (!missingTag.length && !missingGroup.length) ok('食材大类与 INGREDIENT_TAGS 一一对应')
-  else {
-    if (missingTag.length) fail(`大类不在 INGREDIENT_TAGS 里：${missingTag.join('、')}`)
-    if (missingGroup.length) fail(`INGREDIENT_TAGS 里的大类没有对应分组：${missingGroup.join('、')}`)
-  }
+  fail(`INGREDIENT_TAGS 里的大类没有对应分组：${missingGroup.join('、')}`)
+}
+if (extraGroup.length) {
+  // 多出来的大类必须**明确**是调料那种「不是主料」的东西，
+  // 否则「多了个没人管的大类」会被当成数据写错了却没人发现。
+  const ALLOWED_EXTRA = ['调料']
+  const unexpected = extraGroup.filter((t) => !ALLOWED_EXTRA.includes(t))
+  if (!unexpected.length) ok(`食材页多出的大类都是非主料类（${extraGroup.join('、')}）`)
+  else fail(`这些大类不在 INGREDIENT_TAGS 里，也不在允许的非主料类里：${unexpected.join('、')}`)
 }
 
 // 小分类标题不能在同一大类里重复（左栏会出现两个一样的按钮）
@@ -446,6 +467,31 @@ loadTs = async (file) => {
   return import(`data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`)
 }
 
+/*
+ * 带依赖的模块要用这个，不能用上面的 `loadTs`。
+ *
+ * `loadTs` 把单个文件转译后走 data: URL 加载 —— data: 不是分层 scheme，
+ * 里面的 `import '@/db/knowledge'` 或 `import './catalog'` 全都解析不了。
+ * `src/utils/shopping.ts` 正好依赖 pantry 和 knowledge，所以这里改走 esbuild
+ * 打包（它认得 tsconfig 的 `@/` 别名），整棵依赖树转成一段自包含的 ESM。
+ *
+ * 为什么不把 `loadTs` 也改成 esbuild：它现在能跑，`dish-icon` 这种无依赖的
+ * 单文件用它更轻；换掉只是为了让两个函数长得一样，不值得动已经在 CI 里跑通的东西。
+ */
+const loadTsBundled = async (file) => {
+  const { build } = await import('esbuild')
+  const { outputFiles } = await build({
+    entryPoints: [resolve(root, file)],
+    bundle: true,
+    format: 'esm',
+    write: false,
+    tsconfig: resolve(root, 'tsconfig.json'),
+    logLevel: 'silent',
+  })
+  const js = outputFiles[0].text
+  return import(`data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`)
+}
+
 {
   const { FALLBACK_ICON, dishIcon } = await loadTs('src/utils/dish-icon.ts')
 
@@ -502,9 +548,153 @@ loadTs = async (file) => {
   }
 }
 
+/*
+ * 每道菜的 `prep` 里出现的每一样东西，都必须能在食材表里找到归属。
+ *
+ * 这条断言是 1.12.0 那个真 bug 的长期护栏。原来的情况是：食材表只有 209 种
+ * 「主料」，而 `prep` 里有 582 种写法 —— 盐 / 生抽 / 料酒 / 香油这些**一次都查不到**，
+ * 于是买菜清单上永远不出现调料，用户要做菜时才发现家里没盐。
+ * 用户的原话是「调料也是很关键的食材，所以食材页面需要补充所有菜谱里面提到的调料」。
+ *
+ * 为什么这条断言必须存在：`resolveIngredient` 的**设计**是「不认识的词原样返回、
+ * 绝不静默丢弃」（少买一样比多一行难查得多）。这个设计本身是对的，但它意味着
+ * 数据缺口不会报错 —— 一个新菜谱写进「鱼露」，页面照常渲染，只是鱼露永远进不了
+ * 食材页、也进不了清单。只有在这里逐词点名，缺口才会在 CI 里红掉。
+ *
+ * 判定的口径和运行时完全一致，避免「测试绿、线上漏」：
+ *   1. 先按顿号/逗号/分号切，再交给 `resolveIngredient` 拆别名与复合词；
+ *   2. 工具（牙签/油纸）、水、自制汤水会被 resolve 过滤掉，不用管；
+ *   3. 剩下的必须能被 `ingredientGroupOf` 归到某个大类；
+ *   4. 泛称（猪肉/牛肉/鱼/虾/鸡鸭羊）不参与 —— 它们**刻意**不进食材表，
+ *      因为「买点猪肉」不需要指定部位，而硬指一个部位会让采购买错肉。
+ */
+{
+  const { resolveIngredient } = await loadTs('src/db/pantry.ts')
+  const { ingredientGroupOf } = await loadTs('src/db/knowledge.ts')
+  const { DETAILS } = await loadTs('src/db/details.ts')
+
+  // 刻意不进食材表的泛称，理由见上
+  const GENERIC_OK = new Set(['猪肉', '牛肉', '鸡肉', '羊肉', '鸭', '鱼', '虾'])
+
+  const missing = new Map()
+  for (const [dishName, detail] of Object.entries(DETAILS)) {
+    for (const line of detail.prep) {
+      // 每行写成「食材：用量」，取冒号前的名字
+      const raw = line.split(/[:：]/)[0].trim()
+      if (!raw) continue
+      for (const name of resolveIngredient(raw)) {
+        const n = name.trim()
+        if (!n || GENERIC_OK.has(n)) continue
+        if (ingredientGroupOf(n)) continue
+        if (!missing.has(n)) missing.set(n, [])
+        const uses = missing.get(n)
+        if (uses.length < 3) uses.push(dishName)
+      }
+    }
+  }
+
+  if (!missing.size) {
+    ok(`每道菜 prep 里的食材/调料都能在食材表里找到归属（${Object.keys(DETAILS).length} 道）`)
+  } else {
+    const detail = [...missing.entries()]
+      .slice(0, 12)
+      .map(([n, uses]) => `${n}（${uses.join('/')}）`)
+      .join('、')
+    fail(
+      `这些 prep 里出现的词在食材表里查不到（会漏买）：${detail}${missing.size > 12 ? ` 等 ${missing.size} 个` : ''}`,
+    )
+  }
+
+  /*
+   * 每道菜都要能分出「主料」。
+   *
+   * 详情页的食材准备按 主料/配菜/调料/其他 分组（`groupPrep`），主料靠
+   * `ingredientTags` 命中，命不中就退到「第一个有归属且不是调料的行」。
+   * 这条断言守住那个兜底：哪天有人改了 tags 或食材表，导致某道菜
+   * 一样主料都分不出来（详情页会少一组），这里立刻报出来。
+   *
+   * 用 `buildPresetDishes()` 拿 tags 而不是自己再解析一遍 catalog-rows.ts ——
+   * 那就是把 `ingredientList()` 的逻辑抄第二份，正是要避免的事。
+   *
+   * 为什么不断言「至少要有配菜」：`凉拌黄瓜` 这类菜真的只有黄瓜 + 调料，
+   * 没有配菜是正常数据，不是错误。
+   */
+  const { buildPresetDishes } = await loadTsBundled('src/db/seed.ts')
+  const { groupPrep, classifyPrep } = await loadTsBundled('src/utils/shopping.ts')
+  const { CATALOG } = await loadTsBundled('src/db/catalog-rows.ts')
+
+  const noMain = []
+  let grouped = 0
+  for (const dish of buildPresetDishes(CATALOG, DETAILS)) {
+    const prep = dish.prep ?? ''
+    if (!prep.trim()) continue
+    const groups = groupPrep(prep, dish.ingredientTags ?? [])
+    const total = groups.main.length + groups.side.length + groups.pantry.length + groups.other.length
+    if (!total) continue
+    grouped++
+    if (!groups.main.length) noMain.push(dish.name)
+  }
+  if (!noMain.length) {
+    ok(`每道菜的食材准备都能分出「主料」（${grouped} 道）`)
+  } else {
+    fail(
+      `这些菜分不出主料（详情页食材准备会缺一组）：${noMain.slice(0, 8).join('、')}${noMain.length > 8 ? ` 等 ${noMain.length} 道` : ''}`,
+    )
+  }
+
+  /*
+   * 默认勾选的**只有盐 / 食用油 / 生抽**，不是整个「调料」大类。
+   *
+   * 用户原话：「不是所有调料都默认勾选，我只说了盐油生抽是默认勾选」。
+   * 这条断言守的是那个很容易回退的错误 —— 把 `staple` 判据写回
+   * `usage === 'pantry'`。那样冬阴功酱、火锅底料、沙茶酱全会被默认打勾，
+   * 做冬阴功汤的人就会空手回家，而这在界面上看起来毫无异常
+   * （打着勾嘛，像家里有），只有真去买菜才会发现。
+   *
+   * 同时断言「三样都有出现过」：要是白名单写错了名字（比如写成「油」
+   * 而食材表里归一后是「食用油」），一样都命中不了，静默退化成
+   * 「所有调料都要买」，那是另一个方向的错。
+   */
+  const staples = new Set()
+  const pantryNames = new Set()
+  for (const dish of buildPresetDishes(CATALOG, DETAILS)) {
+    const prep = dish.prep ?? ''
+    if (!prep.trim()) continue
+    for (const item of classifyPrep(prep, dish.ingredientTags ?? [])) {
+      if (item.usage !== 'pantry') continue
+      pantryNames.add(item.name)
+      if (item.staple) staples.add(item.name)
+    }
+  }
+  const EXPECT_STAPLE = ['盐', '食用油', '生抽']
+  const wrongStaple = [...staples].filter((n) => !EXPECT_STAPLE.includes(n))
+  const missingStaple = EXPECT_STAPLE.filter((n) => !staples.has(n))
+  if (!wrongStaple.length && !missingStaple.length) {
+    ok(`默认勾选的常备调料只有 ${EXPECT_STAPLE.join(' / ')}（调料共 ${pantryNames.size} 种）`)
+  } else {
+    const parts = []
+    if (wrongStaple.length) parts.push(`多勾了：${wrongStaple.join('、')}`)
+    if (missingStaple.length) parts.push(`漏了：${missingStaple.join('、')}（名字对不上？）`)
+    fail(`默认勾选的调料不对 —— ${parts.join('；')}`)
+  }
+}
+
+// —— 每个食材大类都要有专属图标 ——
+//
+// 食材页顶部那排大类按钮靠 `ingredientGroupIcon` 取 emoji。加了新大类
+// 忘了配图标不会报错，只会静默退回 🍽 —— 七个里混进一个餐具盘子，
+// 比全都没有图标更难看，而且没人会发现。所以在这里拦住。
+//
+// 放文件末尾是因为 `loadTsBundled` 定义在后面（const，有 TDZ）。
+{
+  const { hasGroupIcon, FALLBACK_GROUP_ICON } = await loadTsBundled('src/utils/ingredient-icon.ts')
+  const noIcon = bigTitles.filter((t) => !hasGroupIcon(t))
+  if (!noIcon.length) ok(`食材大类都有专属图标（${bigTitles.length} 个）`)
+  else fail(`这些食材大类没配图标，会退回 ${FALLBACK_GROUP_ICON}：${noIcon.join('、')}`)
+}
+
 const seedVersion = seed.match(/export const SEED_VERSION = (\d+)/)?.[1] ?? '?'
 const dbVersion = read('src/db/index.ts').match(/const DB_VERSION = (\d+)/)?.[1] ?? '?'
-
 console.log('')
 console.log(`菜品 ${rows.length} 道 · 食材 ${ingredientTotal} 种 · SEED_VERSION ${seedVersion} · DB_VERSION ${dbVersion}`)
 

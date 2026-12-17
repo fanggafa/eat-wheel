@@ -91,22 +91,30 @@ check('转盘页展示候选数量文案', Boolean(candidateMatch), candidateTex
 const poolCount = candidateMatch ? Number(candidateMatch[1]) : 0
 check('候选池 ≥ 60', poolCount >= 60, `count=${poolCount}`)
 /*
- * 底部导航 4 项：转盘 / 食材 / 菜谱 / 我的。
+ * 底部导航 5 项：转盘 / 食材 / 菜谱 / 买菜 / 我的。
  *
- * 1.9.5 删掉「记录」之后从 5 项变成 4 项。这条断言当时忘了跟着改，
- * 一直红着而没人看见（同一轮里还有一条「结果包含『就吃这个』」也是同样情况，
- * 和下面「结果卡不再有『就吃这个』」正好互相打脸）。
+ * 这一项的历史：1.9.5 删掉「记录」之后从 5 项变成 4 项，断言当场忘了跟改，
+ * 一直红着没人看见。1.12.0 加回第 5 项 —— 但这次不是同一个东西：
+ * 记录是「吃了什么」，这一页是「挑完之后要买什么」。
+ *
  * 断言写死了数量，就一定得跟着信息架构一起改 —— 否则它不是护栏，是噪音。
  */
-check('底部导航 4 项', (await page.locator('.nav .nav__item').count()) === 4)
-// 标题左侧的品牌图标 + 右侧版本号徽章（参考图2 的头部样式）。
-check('转盘页标题有图标', (await page.locator('.hero__logo').count()) === 1)
-const heroVersion = await page.locator('.hero__version').innerText().catch(() => '')
+check('底部导航 5 项', (await page.locator('.nav .nav__item').count()) === 5)
+/*
+ * 页面头部统一走 PageHead（1.12.0）。
+ *
+ * 原来这里断言的是 `.hero__logo` / `.hero__version` —— 那是转盘页自己那套
+ * 头部的类名。四个 tab 页各有一套（24/22/22/21px），用户的原话是
+ * 「几个页面的都不统一啊」。合并成 PageHead 之后，断言跟着指向组件，
+ * 并**在下面新增一条四页一致性检查**，防止以后又各自长回去。
+ */
+check('转盘页标题有图标', (await page.locator('.page-head__icon').count()) === 1)
+const heroVersion = await page.locator('.page-head__badge').innerText().catch(() => '')
 check('转盘页显示版本号徽章', /^v\d+\.\d+\.\d+$/.test(heroVersion.trim()), `实际：${heroVersion || '(无)'}`)
 // 徽章要跟着标题，不能飘到屏幕最右上角（那是「筛选/按钮」的位置，不是版本号的位置）
 const versionPlaced = await page.evaluate(() => {
-  const t = document.querySelector('.hero__title')
-  const v = document.querySelector('.hero__version')
+  const t = document.querySelector('.page-head__title')
+  const v = document.querySelector('.page-head__badge')
   if (!t || !v) return { ok: false, why: '元素缺失' }
   const tr = t.getBoundingClientRect()
   const vr = v.getBoundingClientRect()
@@ -190,10 +198,10 @@ await shot('02-result')
 }
 
 /*
- * 3.2 底部导航从 5 项变 4 项。
+ * 底部导航从 4 项变 5 项（1.12.0 加「清单」）。
  *
- * 数字本身要断言：删掉一项之后如果 CSS 还是按 5 等分排，
- * 四个图标会挤在左边、右边空一条 —— 看起来像少加载了一个。
+ * 数字本身要断言：项数和 CSS 是两处独立的东西，对不上就会出现
+ * 「5 个图标挤在左边、右边空一条」—— 看起来像少加载了一个。
  * 所以既数个数，也量每个 tab 的实际宽度是不是均分。
  */
 {
@@ -209,15 +217,25 @@ await shot('02-result')
       labels: items.map((el) => el.textContent.trim().replace(/\s+/g, '')),
     }
   })
-  check('底部导航 4 项', nav.count === 4, nav.labels.join('/'))
+  check('底部导航 5 项', nav.count === 5, nav.labels.join('/'))
+  /*
+   * 顺序也要断言：用户明确要求「tabbar 买菜移动到菜谱右边」。
+   * 只数个数的话，把「买菜」放回菜谱左边这条断言照样绿 ——
+   * 那这次改的就是个没人守着的约定。
+   */
+  check(
+    '导航顺序是 转盘 → 食材 → 菜谱 → 买菜 → 我的（买菜在菜谱右边）',
+    nav.labels.join('') === '🎯转盘🥕食材📖菜谱🧾买菜👤我的',
+    nav.labels.join(' → '),
+  )
   const navSpread = nav.navW ? Math.max(...nav.widths) - Math.min(...nav.widths) : 99
   check(
-    '4 个导航项宽度均分（不是按 5 分留一条空）',
-    navSpread <= 2 && nav.widths.reduce((a, b) => a + b, 0) > nav.navW * 0.9,
+    '5 个导航项宽度均分（390px 下每项 ≥72px，不会挤）',
+    navSpread <= 2 && nav.widths.reduce((a, b) => a + b, 0) > nav.navW * 0.9 && Math.min(...nav.widths) >= 72,
     `宽 ${nav.widths.join('/')} 差值 ${navSpread}px 导航 ${nav.navW}px`,
   )
 }
-await shot('03-nav-4')
+await shot('03-nav-5')
 
 // 5. 菜谱页
 await page.goto(BASE + '/#/recipes', { waitUntil: 'networkidle' })
@@ -236,12 +254,141 @@ const ingredientsText = await page.locator('body').innerText()
 //   右侧才是具体食材。
 // 早先只有两级，「猪肝」「牛腩」这类词没地方放，只能笼统记成「猪肉」，
 // 于是「菠菜猪肝汤」的食材只剩猪肉、分类也跟着错。
+/*
+ * 食材页顶部大类。
+ *
+ * 前 6 个是「一道菜的主料属于哪一类」，也是菜谱筛选轴；
+ * 「调料」是 1.12.0 加的，**只在食材页存在** —— 用户的原话是
+ * 「调料也是很关键的食材，食材页面需要补充所有菜谱里面提到的调料和配菜」。
+ *
+ * 它不进 `INGREDIENT_TAGS`，因为没有任何一道菜以调料为主料，
+ * 放进去就是一个永远筛不出菜的筛选按钮（`check-data` 有一条断言专门盯着）。
+ */
 const catsText = await page.locator('.cats').innerText().catch(() => '')
 check(
-  '食材页顶部有 6 个大类',
-  ['肉禽', '水产', '蔬菜', '蛋奶', '主食', '水果'].every((g) => catsText.includes(g)),
-  catsText.replace(/\s+/g, ' ').slice(0, 60),
+  '食材页顶部有 7 个大类（含调料）',
+  ['肉禽', '水产', '蔬菜', '蛋奶', '主食', '水果', '调料'].every((g) => catsText.includes(g)),
+  catsText.replace(/\s+/g, ' ').slice(0, 80),
 )
+
+/*
+ * 四个 tab 页的页头必须长得一模一样（1.12.0）。
+ *
+ * 这条断言是这次改动的**护栏**。改之前四页各写一套：
+ *   转盘 `.hero__title` 24px 渐变字 + logo + 版本徽章
+ *   食材 `.page-head__title` 22px
+ *   菜谱 `.page-head__title` 22px（从食材页复制的，CSS 重复了 16 行）
+ *   我的 `.hero__greeting` 21px，还带一整块彩色渐变底卡
+ * 用户的原话是「几个页面的都不统一啊」。合并成 `PageHead` 之后，
+ * 只断言「组件存在」还不够 —— 谁都能在某个页面里覆盖掉字号。
+ * 所以这里直接量四页的计算样式：字号、字重、行高、副标题字号必须全等。
+ *
+ * 比对 `lineHeight` 一并做，是因为它比 font-size 更容易被漏改：
+ * 只改行高不会让文字变形，但会让四页的标题在纵向上的「重心」不一样。
+ */
+{
+  const headSpecs = []
+  for (const route of ['/', '/ingredients', '/recipes', '/list', '/my']) {
+    await page.goto(BASE + '/#' + route, { waitUntil: 'networkidle' })
+    await page.waitForTimeout(400)
+    const spec = await page.evaluate(() => {
+      const t = document.querySelector('.page-head__title')
+      const s = document.querySelector('.page-head__sub')
+      if (!t) return null
+      const cs = getComputedStyle(t)
+      const head = t.closest('.page-head')
+      return {
+        size: cs.fontSize,
+        weight: cs.fontWeight,
+        line: cs.lineHeight,
+        sub: s ? getComputedStyle(s).fontSize : '',
+        // 标题距页面顶部的距离，验证四页留白一致
+        y: Math.round(t.getBoundingClientRect().top),
+        /*
+         * 整个页头的高度。这一项抓的是**副标题折行**。
+         *
+         * 只看标题的话，某页副标题写长了一行、把页头撑高 20px，
+         * 上面那些断言全是绿的 —— 因为标题本身的字号、字重、行高、位置
+         * 一个字都没变。而「我的」页当初就是这么比别的页高出一截的
+         * （副标题 30 个字，390px 下折行，「上。」孤零零挂在第二行）。
+         */
+        head: head ? Math.round(head.getBoundingClientRect().height) : 0,
+      }
+    })
+    headSpecs.push({ route, spec })
+  }
+
+  const missing = headSpecs.filter((h) => !h.spec).map((h) => h.route)
+  check('五个 tab 页都用统一的 PageHead 页头', missing.length === 0, `缺失：${missing.join(',')}`)
+
+  const specs = headSpecs.map((h) => h.spec).filter(Boolean)
+  const uniq = (key) => [...new Set(specs.map((s) => s[key]))]
+  check(
+    '五个页面的标题字号/字重/行高一致',
+    uniq('size').length === 1 && uniq('weight').length === 1 && uniq('line').length === 1,
+    specs.map((s, i) => `${headSpecs[i].route}=${s.size}/${s.weight}/${s.line}`).join(' '),
+  )
+  check(
+    '五个页面的副标题字号一致（都是 13px）',
+    uniq('sub').length === 1 && uniq('sub')[0] === '13px',
+    specs.map((s, i) => `${headSpecs[i].route}=${s.sub}`).join(' '),
+  )
+  check(
+    '五个页面的标题距顶部一致',
+    uniq('y').length === 1,
+    specs.map((s, i) => `${headSpecs[i].route}=${s.y}px`).join(' '),
+  )
+  /*
+   * 页头总高度也要一致 —— 这一条专门抓副标题折行。
+   * 上面那些断言只管标题，副标题多写几个字把页头撑高，它们一条都不会红。
+   */
+  check(
+    '五个页面的页头等高（副标题没有折行）',
+    uniq('head').length === 1,
+    specs.map((s, i) => `${headSpecs[i].route}=${s.head}px`).join(' '),
+  )
+
+  /*
+   * 停回食材页 —— 紧接着的断言要在这一页点「调料」大类。
+   * 这个块是插在 `.cats` 断言和「点开调料」之间的，中途换了四页，
+   * 所以必须显式回来；否则后面会先在转盘页找 `.cats` 然后超时。
+   */
+  await page.goto(BASE + '/#/ingredients', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(400)
+}
+
+/*
+ * 调料必须真的点得开，而且里面有东西。
+ *
+ * 只断言「大类里出现了调料两个字」是不够的 —— 大类按钮在、点进去空白，
+ * 是这一类改动最容易留下的坑（分组标题写了、items 忘了填）。
+ */
+{
+  await page.locator('.cats .cats__item', { hasText: '调料' }).click()
+  await page.waitForTimeout(300)
+  const spiceSubs = (await page.locator('.rail .rail__item').allInnerTexts()).map((t) =>
+    t.replace(/\s+/g, ' ').trim(),
+  )
+  check(
+    '调料大类能点开，且有油/盐糖/酱醋酒/香辛料等小分类',
+    ['油', '盐糖', '酱醋酒', '香辛料'].every((s) => spiceSubs.some((x) => x.startsWith(s))),
+    spiceSubs.join(' / '),
+  )
+  /*
+   * 点进「盐糖」再找盐。
+   *
+   * 刚切到调料大类时左栏默认停在第一个小分类（油），
+   * 直接找 `.pane .chip` 里的「盐」当然是 0 个 —— 这不是数据错，
+   * 是断言少走了一步。（第一版就是这么红的。）
+   */
+  await page.locator('.rail .rail__item', { hasText: '盐糖' }).first().click()
+  await page.waitForTimeout(300)
+  const saltChip = await page.locator('.pane .chip', { hasText: /^盐$/ }).count()
+  check('调料里能找到「盐」（最常用的那个）', saltChip > 0, `找到 ${saltChip} 个`)
+  // 复位，后面的断言还指望默认状态
+  await page.locator('.cats .cats__item').first().click()
+  await page.waitForTimeout(200)
+}
 
 // 小分类左栏必须存在，且是「大类切过去之后才出现那个大类的小分类」
 const railCount = await page.locator('.rail .rail__item').count()
@@ -371,7 +518,7 @@ if (railCount > 1) {
       paneH: pane ? Math.round(pane.getBoundingClientRect().height) : 0,
     }
   })
-  check('顶部大类是 4 列', grid.catsCols === 4, `实际 ${grid.catsCols} 列，6 个大类排成 2 行`)
+  check('顶部大类是 4 列', grid.catsCols === 4, `实际 ${grid.catsCols} 列，7 个大类排成 2 行`)
   check('右区食材是 3 列', grid.chipCols === 3, `实际 ${grid.chipCols} 列`)
 
   // 三列之后右区确实矮了。量的是当前小分类（默认是肉禽·猪肉，9 个食材 ——
@@ -1342,6 +1489,90 @@ if (await moreBtn.count()) {
   await page.waitForTimeout(300)
 }
 await shot('09-recipes-filters')
+
+/*
+ * 8d. 记一道菜 → 买菜页按「主料 / 配菜 / 调料」分组
+ *
+ * 这条链路以前没有任何断言，于是两个 bug 都溜过去了：
+ *   1. `addPlan` 把 Vue 的响应式数组直接塞进 IndexedDB，结构化克隆遇到
+ *      Proxy 抛 DataCloneError，而转盘页 catch 成一句「记录失败，请重试」，
+ *      界面上看不出原因；
+ *   2. 买菜页一直用平铺列表，详情页早就分组了，两页口径不一致。
+ * 所以这里从转盘真点一次「记下来」，再去买菜页读真实 DOM。
+ */
+{
+  await page.goto(BASE + '/#/', { waitUntil: 'networkidle' })
+  await page.waitForSelector('.wheel-wrap canvas', { timeout: 15000 })
+  await page.waitForTimeout(700)
+
+  // 从干净的清单开始，避免上一次运行的残留干扰计数
+  await page.evaluate(async () => {
+    const db = await new Promise((res, rej) => {
+      const q = indexedDB.open('what-to-eat-db')
+      q.onsuccess = () => res(q.result)
+      q.onerror = () => rej(q.error)
+    })
+    const tx = db.transaction(['plans', 'checks'], 'readwrite')
+    tx.objectStore('plans').clear()
+    tx.objectStore('checks').clear()
+    await new Promise((res) => { tx.oncomplete = res })
+    db.close()
+  })
+  await page.goto(BASE + '/#/', { waitUntil: 'networkidle' })
+  await page.waitForSelector('.wheel-wrap canvas', { timeout: 15000 })
+  await page.waitForTimeout(700)
+
+  const wb = await page.locator('.wheel-wrap canvas').boundingBox()
+  await page.mouse.click(wb.x + wb.width / 2, wb.y + wb.height / 2)
+  await page.waitForSelector('.result-mask', { timeout: 15000 })
+  await page.waitForTimeout(900)
+
+  const saveBtn = page.locator('.result button', { hasText: /记下/ }).first()
+  check('转盘结果卡有「记下来」按钮', (await saveBtn.count()) > 0)
+  if (await saveBtn.count()) {
+    await saveBtn.click()
+    await page.waitForTimeout(1500)
+    const toast = await page.evaluate(
+      () => document.querySelector('.toast')?.textContent?.trim() ?? '',
+    )
+    /*
+     * 必须确认**没报错**。
+     *
+     * 这里刻意断言「不含失败字样」而不是「含已记下」：提示文案以后可能改，
+     * 但「记录失败，请重试」这个词是失败态的唯一出口，它出现就是真没存进去。
+     */
+    check(
+      '记下一道菜不报错（Proxy 能写进 IndexedDB）',
+      !/失败/.test(toast),
+      `toast=「${toast}」`,
+    )
+
+    await page.goto(BASE + '/#/list', { waitUntil: 'networkidle' })
+    await page.waitForTimeout(1800)
+    const shop = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('.buy')]
+      return {
+        cards: cards.length,
+        titles: [...new Set([...document.querySelectorAll('.bucket__title')]
+          .map((el) => el.textContent.replace(/[▸\s]|\d+\s*样/g, '').trim())
+          .filter(Boolean))],
+        items: document.querySelectorAll('.item').length,
+      }
+    })
+    check('买菜页收到刚记下的菜', shop.cards > 0, `${shop.cards} 张卡`)
+    check('买菜页有主料分组', shop.titles.includes('主料'), JSON.stringify(shop.titles))
+    /*
+     * 只断言「主料」必在，「配菜 / 调料」可能真的没有
+     * （番茄炒蛋就只有主料和调料）—— 强求三者齐全会在某些菜上误报。
+     */
+    check(
+      '分组标题只出现已知的那几种',
+      shop.titles.every((t) => ['主料', '配菜', '调料', '其他'].includes(t)),
+      JSON.stringify(shop.titles),
+    )
+    check('分组后仍有食材行', shop.items > 0, `${shop.items} 行`)
+  }
+}
 
 // 9. 直接打开子页，返回不退出应用
 // 测量对象原先是 /#/pool，该页已删；改用 /#/settings（同样 nav:false + fallback:'/my'）

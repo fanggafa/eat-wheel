@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { useDishStore, useUiStore } from '@/stores'
+import PageHead from '@/components/PageHead.vue'
+import ListRow from '@/components/ListRow.vue'
 
 const dishStore = useDishStore()
 const ui = useUiStore()
@@ -8,6 +10,14 @@ const ui = useUiStore()
 // 构建期常量，见 vite.config.ts 的 define 与 src/env.d.ts 的声明。
 const version = __APP_VERSION__
 
+/*
+ * 时段问候语。1.12.0 起它**不再是页头标题** —— 页头标题按要求统一成「我的」，
+ * 和其余四个 tab 页（食材 / 菜谱 / 买菜 / 转盘）的命名方式对齐。
+ *
+ * 问候语本身没删：它挪到页头副标题上，仍然在每天的第一次打开时给一句话。
+ * 用户的原始要求是「我的是我的」，标题只留页面名，所以这里把
+ * 问候语气息（早上好 / 夜深了）和原来的说明句拼在一起当副标题。
+ */
 const greeting = computed(() => {
   const h = new Date().getHours()
   if (h < 6) return '夜深了，想吃点什么？'
@@ -60,10 +70,30 @@ const favoriteRatio = computed(() => {
 
 <template>
   <div class="page">
-    <header class="hero">
-      <p class="hero__greeting">{{ greeting }}</p>
-      <p class="hero__desc">吃这件事，交给运气，也交给你自己。数据只存在这台设备上。</p>
-    </header>
+    <!--
+      页面头部统一走 PageHead（1.12.0）。
+
+      这里原本是一块彩色渐变卡片（`.hero`，21px 问候 + 13px 说明），
+      而另外三个 tab 页是透明底的标题行 —— 用户的原话是
+      「几个页面的都不统一啊」。四页并排看，只有这一页有整块底色，
+      于是它看起来像另一个 app 的首页。
+
+      问候语保留为标题：它是这一页真正的 h1，也比「我的」两个字有信息量
+      （顺手告诉用户现在几点、该想哪一顿）。变的只是字号和间距 ——
+      现在四页的标题都是 22px / 800，副标题 13px / --muted。
+    -->
+    <!--
+      副标题在 1.12.0 缩短了。
+
+      原来写的是「吃这件事，交给运气，也交给你自己。数据只存在这台设备上。」
+      —— 三十个字，在 390px 下一行放不下，折行后「上。」孤零零挂在第二行
+      （页头因此比别人高 20px，四页并排看就是「没对齐」）。
+      而且后半句「数据只存在这台设备上」在设置页已经有一整句更完整的
+      「数据只存在这台设备上，不上传、不同步、不联网。」——
+      同一句话在项目里说两遍，改一处就会和另一处对不上。
+      这里只说「我的」这一页是什么，存储那句留给设置页。
+    -->
+    <PageHead title="我的" :subtitle="greeting" />
 
     <!--
       统计卡：1.9.5 从三格改成两格。
@@ -106,12 +136,7 @@ const favoriteRatio = computed(() => {
     </section>
 
     <section class="menu card">
-      <router-link to="/settings" class="menu__row">
-        <span class="menu__icon">⚙️</span>
-        <span class="menu__label">设置</span>
-        <span class="menu__hint">安装 · 数据 · 关于</span>
-        <span class="menu__arrow">›</span>
-      </router-link>
+      <ListRow to="/settings" icon="⚙️" label="设置" hint="安装 · 数据 · 关于" />
     </section>
 
     <p class="foot">所有数据只保存在这台设备本地，不上传、不同步、不联网推荐。</p>
@@ -127,28 +152,13 @@ const favoriteRatio = computed(() => {
 </template>
 
 <style scoped>
-.hero {
-  /* 三色马卡龙斜切：树莓 → 蜜桃 → 奶油。
-     这里承担「打开就馋一下」的第一印象，所以是整页色彩最重的一块。 */
-  background: linear-gradient(130deg, #f9b9c8 0%, #ffd3b6 48%, #fff3e6 100%);
-  border-radius: 20px;
-  padding: 24px 18px;
-  margin-bottom: 14px;
-  box-shadow: 0 10px 26px rgba(201, 62, 96, 0.16);
-}
-
-.hero__greeting {
-  font-size: 21px;
-  font-weight: 800;
-  color: var(--candy-berry-ink);
-}
-
-.hero__desc {
-  font-size: 13px;
-  color: #6d4a3a;
-  margin-top: 6px;
-  line-height: 1.6;
-}
+/*
+ * `.hero` / `.hero__greeting` / `.hero__desc` 三个类已删除（1.12.0）。
+ *
+ * 那是一块 24px 内边距的三色渐变卡，只有这一页有 —— 另外三个 tab 页
+ * 都是透明底的标题行。四页并排看只有这页有整块底色，看起来像另一个 app。
+ * 现在统一走 `PageHead`。
+ */
 
 /*
  * 两列等宽。用 1fr 1fr 而不是 auto-fit minmax：卡片数量是固定的两个，
@@ -283,46 +293,18 @@ const favoriteRatio = computed(() => {
   text-overflow: ellipsis;
 }
 
-.menu__arrow {
-  color: #d9c3c9;
-  font-size: 20px;
-  line-height: 1;
-}
-
+/*
+ * `.menu__row` / `.menu__icon` / `.menu__label` / `.menu__hint` / `.menu__arrow`
+ * 五个类已删除（1.12.0）—— 它们和 SettingsPage 的 `.row*` 是同一套东西的
+ * 两份实现（min-height 52px、gap 10px、`+` 兄弟 1px 分隔线都逐字一样）。
+ * 现在统一走 `ListRow.vue`。
+ *
+ * `.menu` 留着：它只管卡片内边距（4px 16px），是这一页的排版，
+ * 和「一行长什么样」是两件事。
+ */
 .menu {
   padding: 4px 16px;
   margin-bottom: 14px;
-}
-
-.menu__row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 52px;
-  padding: 8px 0;
-  text-align: left;
-}
-
-.menu__row + .menu__row {
-  border-top: 1px solid var(--border);
-}
-
-.menu__icon {
-  font-size: 18px;
-  width: 26px;
-  text-align: center;
-}
-
-.menu__label {
-  flex: 1;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.menu__hint {
-  font-size: 12px;
-  color: var(--muted);
 }
 
 .foot {

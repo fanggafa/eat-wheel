@@ -6,10 +6,13 @@ import { type CatalogEntry, ingredientList } from '@/db/catalog'
 import { useDishStore, useUiStore } from '@/stores'
 import { candyClass } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
+import { ingredientGroupIcon } from '@/utils/ingredient-icon'
 import { recommendByIngredients } from '@/utils/ai'
 import { useDishActions } from '@/composables/useDishActions'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import DishCard from '@/components/DishCard.vue'
+import PageHead from '@/components/PageHead.vue'
+import SearchBox from '@/components/SearchBox.vue'
 
 const router = useRouter()
 const dishStore = useDishStore()
@@ -221,15 +224,11 @@ onMounted(() => {
 
 <template>
   <div class="page">
-    <header class="page-head">
-      <h1 class="page-head__title">食材选做法</h1>
-      <p class="page-head__sub">挑出冰箱里有的，看看今天能做什么</p>
-    </header>
+    <!-- 页面头部统一走 PageHead（1.12.0），字号/间距只在那里定义一次。 -->
+    <PageHead title="食材" subtitle="挑出冰箱里有的，看看今天能做什么" />
 
-    <div class="search">
-      <span class="search__icon">🔍</span>
-      <input v-model="search" class="search__input" type="search" placeholder="搜索食材，如 鸡蛋 / 番茄" />
-    </div>
+    <!-- 搜索框统一走 SearchBox（1.12.0），和菜谱页共用一套。 -->
+    <SearchBox v-model="search" placeholder="搜索食材，如 鸡蛋 / 番茄" label="搜索食材" />
 
     <div v-if="selected.length" class="selected card">
       <div class="selected__head">
@@ -281,7 +280,15 @@ onMounted(() => {
             :aria-selected="group.title === activeGroup"
             @click="pickGroup(group.title)"
           >
-            {{ group.title }}<span class="cats__num">{{ groupCount(group.title) }}</span>
+            <!--
+              大类图标。
+              七个药丸之前全是纯文字，扫一眼分不出哪个是哪个，只能逐个读字。
+              图标放在最左、文字居中、数量最右，三个信息各占一个位置，
+              不再挤成「肉禽43」一坨。
+            -->
+            <span class="cats__icon" aria-hidden="true">{{ ingredientGroupIcon(group.title) }}</span>
+            <span class="cats__label">{{ group.title }}</span>
+            <span class="cats__num">{{ groupCount(group.title) }}</span>
           </button>
         </div>
 
@@ -393,43 +400,17 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.page-head {
-  padding: 6px 2px 14px;
-}
+/*
+ * `.page-head` 的三个类已经搬进 `PageHead.vue`（1.12.0）。
+ * 之前这里和 `RecipesPage.vue` 各存了一份一模一样的 22px/800 + 13px/--muted，
+ * 改一处就得记得改两处 —— 现在只留组件里那一份。
+ */
 
-.page-head__title {
-  font-size: 22px;
-  font-weight: 800;
-}
-
-.page-head__sub {
-  font-size: 13px;
-  color: var(--muted);
-  margin-top: 2px;
-}
-
-.search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--card);
-  border: 1px solid rgba(249, 185, 200, 0.45);
-  border-radius: 14px;
-  padding: 0 14px;
-  box-shadow: var(--shadow);
-}
-
-.search__icon {
-  font-size: 14px;
-}
-
-.search__input {
-  flex: 1;
-  border: none;
-  outline: none;
-  padding: 12px 0;
-  background: transparent;
-}
+/*
+ * `.search` / `.search__icon` / `.search__input` 三个类已删除（1.12.0）
+ * —— 它们和 RecipesPage 里那份逐字相同（连 16 行 CSS 都是复制的），
+ * 现在统一走 `SearchBox.vue`。
+ */
 
 .selected {
   margin-top: 14px;
@@ -498,7 +479,12 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 9px 6px;
+  /*
+   * 左右内边距是 4px 而不是 6px：四列一行，一列只有 ~79px，
+   * 「调料」+ 「112」加一个图标正好顶到边。原来 6px 时实测
+   * 「调料 112」的数字已经压出药丸右缘了。
+   */
+  padding: 9px 4px;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 600;
@@ -507,6 +493,33 @@ onMounted(() => {
   border: 1px solid rgba(249, 185, 200, 0.5);
   white-space: nowrap;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+/*
+ * 大类图标。
+ *
+ * emoji 比正文略小一点点（13px 对 13px 正文，视觉上因为 emoji 自带留白
+ * 会显得更饱满）。试过 14px：一排放七个，图标抢过了文字。
+ *
+ * `line-height: 1` 是必须的：emoji 默认行高会把它顶得比文字高，
+ * 药丸的上下内边距就不对称了。
+ *
+ * `flex: 0 0 auto` 防止「调料 112」这种长组合把图标压扁。
+ */
+.cats__icon {
+  flex: 0 0 auto;
+  font-size: 13px;
+  line-height: 1;
+}
+
+/*
+ * 分类名**永远不许截断**。
+ *
+ * 「调料」被压成「调…」比不显示图标糟糕得多 —— 图标是装饰，名字是功能。
+ * 所以这里是 `flex: 0 0 auto`，宁可把数量挤小也不动名字。
+ */
+.cats__label {
+  flex: 0 0 auto;
 }
 
 /* 选中的大类：浅糖果底 + 深莓字（1.9.8）。
@@ -527,9 +540,21 @@ onMounted(() => {
  * 完全不显示又不行：点进去之前得知道这一类里到底有多少东西。
  */
 .cats__num {
-  font-size: 11px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 10px;
   font-weight: 600;
   opacity: 0.55;
+  /*
+   * 三位数（调料 112）是这一排最长的组合：一列只有 ~77px，
+   * 图标 13px + 名字 26px + 间距 8px 之后只剩 ~30px 给数字。
+   * 11px 时「112」正好压到右圆角的弧线上、视觉上像被切掉半个，
+   * 降到 10px 再收紧字距才落进安全区。实测 7 个按钮都是 77/77，
+   * 没有溢出也没有截断。
+   */
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.3px;
 }
 
 .cats__item--active .cats__num {
@@ -753,17 +778,19 @@ onMounted(() => {
   outline-offset: 2px;
 }
 
-.recipe--featured .fav {
-  border-color: rgba(255, 255, 255, 0.24);
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--candy-peach);
-}
-
-.recipe--featured .fav.favbtn--on {
-  border-color: transparent;
-  background: var(--accent-fill);
-  color: var(--accent-ink);
-}
+/*
+ * 这里原本还有 `.recipe--featured .fav` 和 `.recipe--featured .fav.favbtn--on`
+ * 两组覆盖（1.12.0 删除）。
+ *
+ * 它们干的事和 `FavoriteButton` 的 `flat` 变体**一模一样**：
+ * 半透明白底 + `rgba(255,255,255,0.24)` 描边 + 蜜桃色星，
+ * 收藏后换成 `--accent-fill` / `--accent-ink`。
+ * 也就是说，同一个外观在项目里写了两遍 —— 组件里一遍、这里再覆盖一遍，
+ * 而模板明明已经传了 `:flat="index === 0"`。改组件里的样式不会影响这里，
+ * 改这里也不会影响转盘和菜谱页，两边迟早会走岔。
+ *
+ * 现在只有组件里那一份。想调深色底上收藏星的样子，去改 `FavoriteButton.vue`。
+ */
 
 /* 收藏按钮的位置在这儿，视觉本体是全局 `.favbtn`。 */
 .fav {
