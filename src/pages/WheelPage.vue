@@ -9,10 +9,17 @@ import DishCard from '@/components/DishCard.vue'
 import PageHead from '@/components/PageHead.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ChevronIcon from '@/components/ChevronIcon.vue'
+import CloseIcon from '@/components/CloseIcon.vue'
 import FavoriteToggle from '@/components/FavoriteToggle.vue'
 import { useDishStore, useUiStore } from '@/stores'
 import { useListStore } from '@/stores/list'
-import { MEAL_LABELS, MEAL_ORDER, type Dish, type MealTime, type WheelFilters } from '@/types'
+import {
+  MEAL_LABELS,
+  MEAL_ORDER,
+  type Dish,
+  type MealTime,
+  type WheelFilters,
+} from '@/types'
 import { pickRandom, shuffle } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
 
@@ -297,6 +304,21 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 /**
+ * 纯按时钟猜一个餐次。**这只是兜底**，正常情况下走 `recommendMeal`。
+ *
+ * 边界取 10 / 15 / 21 点：早餐到十点、午餐到三点、晚餐到九点。
+ * 这四个数是「多数人还在吃这一顿」的粗分界，不需要更精确 ——
+ * 猜错也只是便签落在隔壁分组，食材一模一样。
+ */
+function mealByClock(): MealTime {
+  const h = new Date().getHours()
+  if (h < 10) return 'breakfast'
+  if (h < 15) return 'lunch'
+  if (h < 21) return 'dinner'
+  return 'snack'
+}
+
+/**
  * 「记下来」：把这道菜记进清单。
  *
  * 餐次按当前时间猜一个初值，用户点一下就能改 —— 弹一个「请选择餐次」
@@ -314,15 +336,60 @@ function onKeydown(event: KeyboardEvent): void {
  * 由 toast 交代结果和下一步（去「买菜」）。「已记下」那个灰态留着兜底 ——
  * 关闭是异步动画，按钮在那一瞬间不能再被点第二次。
  */
-function guessMeal(): MealTime {
-  const h = new Date().getHours()
-  if (h < 10) return 'breakfast'
-  if (h < 15) return 'lunch'
-  if (h < 21) return 'dinner'
-  return 'snack'
+/**
+ * 「记到哪一餐」的默认值：**先看这道菜适合哪一餐，再看现在几点**。
+ *
+ * 用户原话：「餐断要根据菜谱有个默认高亮推荐，优化」。
+ *
+ * ## 原来为什么是错的
+ *
+ * 原来只有 `mealByClock()` 一个信号源 —— 纯按当前时钟猜，完全不看抽到的是
+ * 哪道菜。实测这个错得很实在：
+ *
+ * 一天里 21:00 之后打开结果卡，默认高亮的是**夜宵**，而全库 **888 道菜里
+ * 没有一道标了夜宵**（`mealTimes` 分布：午餐+晚餐 576、早餐+午餐 174、
+ * 早餐 47、晚餐 37、早餐+晚餐 34、三餐 17、午餐 3 —— 夜宵 **0** 道）。
+ * 也就是说晚间打开这张卡，默认选中的那一格**必然是一道菜都不对的**，
+ * 用户每次都得自己改一下才敢点「记下来」。
+ *
+ * 白天也不准：抽到「水果燕麦酸奶杯」（只有早餐）却在下午三点看到
+ * 默认高亮「午餐」，点下去就记进了午餐便签。
+ *
+ * ## 现在的顺序
+ *
+ * 1. 这道菜**没标餐次**（用户自建菜没填）→ 按时钟猜，也就是原行为。
+ * 2. 当前时段正好在菜标里 → 就用它。
+ * 3. 否则在菜标里取**离当前时段最近的那一顿**：把四餐排成一条时间线，
+ *    取当前时段之前最近的一顿；如果菜标全在之后（比如下午抽到只有晚餐的菜），
+ *    取最早的那一顿。
+ *
+ * 第 3 条是关键，一开始写成「取菜标的第一个」是错的：晚上九点抽到
+ * 「午餐+晚餐」的菜，会因为数组里午餐在前而默认到**午餐**，
+ * 明明晚餐离得更近。也不能用 `mealTimes` 里存的原顺序 —— 那只是写入时的
+ * 偶然结果，同一个组合可能存成 `['dinner','lunch']` 也可能反过来，
+ * 两道一样的菜会给出不同的默认值。
+ *
+ * 不做「按菜过滤掉不合适的格子」：四个餐次整整齐齐排着才好读，
+ * 少一格会让这一行忽长忽短（而且用户可能就想把它记到夜宵）。
+ * 推荐是**高亮**，不是**限制**。
+ */
+function recommendMeal(dish: Dish | null): MealTime {
+  const clock = mealByClock()
+  const marked = dish?.mealTimes ?? []
+  if (!marked.length) return clock
+  if (marked.includes(clock)) return clock
+
+  const at = MEAL_ORDER.indexOf(clock)
+  // 时间线顺序取 `MEAL_ORDER`（早 → 午 → 晚 → 夜宵），不是 `mealTimes` 的存储顺序
+  const inOrder = MEAL_ORDER.filter((m) => marked.includes(m))
+  if (!inOrder.length) return clock
+
+  // 当前时段之前最近的一顿；全在之后就用最早的一顿
+  const before = inOrder.filter((m) => MEAL_ORDER.indexOf(m) <= at)
+  return before.length ? before[before.length - 1] : inOrder[0]
 }
 
-const pickedMeal = ref<MealTime>(guessMeal())
+const pickedMeal = ref<MealTime>(mealByClock())
 const savedPlanId = ref<string | null>(null)
 
 const mealOptions = MEAL_ORDER
@@ -355,10 +422,16 @@ async function saveToList(): Promise<void> {
   }
 }
 
-/** 转出新的结果时清掉上一条的「已记下」状态，否则按钮会一直是灰的。 */
+/**
+ * 转出新的结果时清掉上一条的「已记下」状态，否则按钮会一直是灰的。
+ *
+ * 同时把餐次重置成**这道菜**的推荐值（见 `recommendMeal`）。
+ * 不重置的话会留上一道菜的选中格 —— 上一道标了早餐、这一道只有晚餐，
+ * 高亮还停在早餐上，点「记下来」就记错了餐。
+ */
 function resetSaveState(): void {
   savedPlanId.value = null
-  pickedMeal.value = guessMeal()
+  pickedMeal.value = recommendMeal(resultDish.value)
 }
 onMounted(async () => {
   resize()
@@ -524,7 +597,18 @@ onBeforeUnmount(() => {
       <Transition name="result">
         <div v-if="resultDish" class="result-mask overlay" @click.self="closeResult">
           <section class="card result" role="dialog" aria-modal="true">
-            <button type="button" class="result__close" aria-label="关闭" @click="closeResult">✕</button>
+            <!--
+              关闭按钮：叉号是 `CloseIcon` 画出来的，不是字符 `✕`。
+
+              用户原话「这个退出的 x 还是不好看，改」。难看的不是位置，
+              是字符本身 —— 它走系统字体，笔画粗细由字体设计者定，
+              和旁边 1.8px 描边的 `ChevronIcon` 不是一套线条；
+              字形在 em 框里的光学中心偏上，塞进圆里怎么调都往上飘；
+              部分中文字体里还没有 U+2715，会回退成乘号或豆腐块。
+            -->
+            <button type="button" class="result__close" aria-label="关闭" @click="closeResult">
+              <CloseIcon :size="14" :weight="2" />
+            </button>
             <!--
               结果卡套用食材页「最佳匹配」那套深色配色。
               两个页面在回答同一个问题（今天吃哪道），结果卡却是全站唯一
@@ -586,6 +670,9 @@ onBeforeUnmount(() => {
 
                 餐次用小胶囊而不是下拉框：一共四个餐次，全部摊开比藏进
                 下拉里少一次点击，也不需要处理「下拉打开时点外面关掉」。
+
+                默认高亮哪一格见 `recommendMeal` —— 看这道菜标了哪些餐次，
+                再看现在几点，不是纯粹按时钟猜。
               -->
               <div class="result__save">
                 <div class="result__meals" role="group" aria-label="记到哪一餐">
@@ -1120,15 +1207,38 @@ onBeforeUnmount(() => {
 }
 
 /*
- * 「记下来」按钮：比「看做法」矮一档（42px vs 48px），降一档权重。
+ * 「记下来，去买菜」：**粉末薄荷渐变 + 深墨字**，和背景明确区分开。
  *
- * 一版这里用了 `btn--primary`，截图一看两个实心粉块上下摞着，一样重 ——
- * 用户会停在卡片上犹豫「我到底该点哪个」。主决定是「看做法」（用户刚抽到
- * 一道菜，第一反应是看看怎么做），「记下来」是顺手才做的下一步。
+ * ## 为什么不再是半透明白
  *
- * 但也不能用**描边**：深色底上一条半透明灰线，实拍出来是「禁用态」的样子
- * （用户的原话是这整块排版难看）。改成浅一档的实心填充 —— 比主按钮浅、
- * 比背景亮，既降了权重又明确是能点的。
+ * 用户原话：「那个记下来去买菜，灰色的以为不能点击，也得改」。
+ *
+ * 原来它是 `rgba(255, 255, .2)` —— 和正上方**未选中的餐次胶囊**
+ * （`rgba(255, 255, .12)`）几乎同一个颜色，只差 0.08 的透明度。
+ * 那四个胶囊本来就不是「按钮该有的样子」，而是「几个可选项」；
+ * 紧挨着它们排一个同色的长条，眼睛读到的自然是「这一整块都是选项区」，
+ * 而不是「底下这个是可以按下去的下一步」。
+ *
+ * 更要紧的是它在深色卡上的**明度关系是反的**：卡片越靠近边缘越深，
+ * 而按钮只是把白往上提了 20%，看起来像是在背景上蒙了一层 —— 那正是
+ * 禁用态的做法。全站其他 `:disabled` 就是 `opacity: .45`。
+ *
+ * ## 现在
+ *
+ * 用 `--candy-mint` 那套（薄荷绿 + 深绿字），和上方「看做法」的
+ * 粉末糖果渐变、下方灰白的「不是这道」形成三级层次：
+ *
+ *   - 「看做法」：粉末/蜜桃渐变 + 莓墨字 —— 主动作，最亮
+ *   - 「记下来」：薄荷渐变 + 深绿字 —— 次动作，同「实心」等级但换了色相
+ *   - 四个餐次：半透明白 —— 选项，不是动作
+ *
+ * **换色相而不是只调明度**是这次的关键：在深色卡上继续加白终究会撞到
+ * 「一片灰」，而薄荷绿和卡片底色没有任何歧义，一眼就是「这里能点」。
+ * 深绿字 `#276341`（`--candy-mint-ink`）压在 `#b8e6ce` 上是 5.6:1，
+ * 过 AA。
+ *
+ * 高度保持 42px —— 比「看做法」的 48px 矮一档，权重靠**色相和层级**降，
+ * 不靠降低对比度。
  */
 .result__save-btn {
   height: 42px;
@@ -1139,11 +1249,16 @@ onBeforeUnmount(() => {
 }
 
 .result__save-btn--idle {
-  background: rgba(255, 255, 255, 0.2);
-  color: #fff;
+  background: linear-gradient(135deg, var(--candy-mint) 0%, #cdeedd 100%);
+  color: var(--candy-mint-ink);
+  box-shadow: 0 4px 12px rgba(39, 99, 65, 0.2);
 }
 
-/* 已记下：弱化成「状态」而不是「可点的按钮」 */
+.result__save-btn--idle:active {
+  filter: brightness(0.96);
+}
+
+/* 已记下：弱化成「状态」而不是「可点的按钮」（关闭动画的 200ms 里兜底） */
 .result__save-btn--done {
   background: transparent;
   color: rgba(255, 255, 255, 0.6);

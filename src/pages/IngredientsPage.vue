@@ -12,6 +12,7 @@ import { ingredientGroupIcon } from '@/utils/ingredient-icon'
 import { recommendByIngredients } from '@/utils/ai'
 import { useDishActions } from '@/composables/useDishActions'
 import FavoriteButton from '@/components/FavoriteButton.vue'
+import CloseIcon from '@/components/CloseIcon.vue'
 import DishCard from '@/components/DishCard.vue'
 import GoLink from '@/components/GoLink.vue'
 import PageHead from '@/components/PageHead.vue'
@@ -224,7 +225,7 @@ onMounted(() => {
           class="chip chip--active"
           @click="removeIngredient(item)"
         >
-          {{ item }} <span class="chip__x">✕</span>
+          {{ item }} <CloseIcon class="chip__x" :size="10" :weight="2.4" />
         </button>
       </div>
     </div>
@@ -413,8 +414,15 @@ onMounted(() => {
   color: var(--primary-dark);
 }
 
+/*
+ * 已选食材 chip 里那个小叉：现在是 `CloseIcon`（画出来的）。
+ *
+ * 原来写的是字符 `✕`，靠 `font-size: 10px` 压小 —— 而字符的笔画粗细
+ * 不随字号线性变化，压到 10px 反而显得又粗又糊。改用组件后
+ * 粗细由 `weight: 2.4` 直接给（小尺寸要靠粗一点才看得清），
+ * 光学居中也是路径自己的事，不再受基线影响。
+ */
 .chip__x {
-  font-size: 10px;
   opacity: 0.7;
 }
 

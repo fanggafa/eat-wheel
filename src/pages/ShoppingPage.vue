@@ -7,6 +7,7 @@ import { PREP_GROUP_LABELS } from '@/utils/shopping'
 import PageHead from '@/components/PageHead.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ChevronIcon from '@/components/ChevronIcon.vue'
+import CloseIcon from '@/components/CloseIcon.vue'
 import GoLink from '@/components/GoLink.vue'
 
 /**
@@ -243,7 +244,9 @@ function planHasDish(plan: { dishId: string }): boolean {
                   class="plan__del"
                   :aria-label="`删除 ${row.plan.name}`"
                   @click="onRemovePlan(row.plan.id, row.plan.name)"
-                >✕</button>
+                >
+                  <CloseIcon :size="12" :weight="2.2" />
+                </button>
               </div>
 
               <!-- 展开的清单 -->

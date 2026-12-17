@@ -187,8 +187,111 @@ await shot('02-result')
     !resultText.includes('记到哪一餐'),
     resultText.slice(0, 120),
   )
-  const mealChips = await page.locator('.result__meals .chip').count()
-  check('结果卡没有餐段选择 chip', mealChips === 0, `.result__meals .chip = ${mealChips}`)
+  /*
+   * 这条原来断言 `.result__meals .chip` 计数为 0，但真实标记是
+   * `.result__meal` —— 选择器从来没匹配到任何东西，**一直是空断言**。
+   * 换成正经检查：四个餐次胶囊必须都在，且**恰好一个**处于选中态。
+   */
+  const mealState = await page.evaluate(() => {
+    const chips = [...document.querySelectorAll('.result__meal')]
+    return {
+      count: chips.length,
+      on: chips.filter((c) => c.classList.contains('result__meal--on')).map((c) => c.innerText.trim()),
+      pressed: chips.filter((c) => c.getAttribute('aria-pressed') === 'true').length,
+    }
+  })
+  check('结果卡有 4 个餐次胶囊', mealState.count === 4, `count = ${mealState.count}`)
+  check(
+    '餐次胶囊恰好选中一个',
+    mealState.on.length === 1 && mealState.pressed === 1,
+    `on = ${JSON.stringify(mealState.on)}, aria-pressed=true × ${mealState.pressed}`,
+  )
+
+  /*
+   * 3.9 「记下来，去买菜」必须**看着能点**。
+   *
+   * 用户原话：「那个记下来去买菜，灰色的以为不能点击，也得改」。
+   * 原来它是 `rgba(255,255,255,.2)` 半透明白，和正上方未选中的餐次胶囊
+   * （`.12`）只差 0.08，在深色卡上就是「蒙了一层」的禁用态长相。
+   *
+   * 断言它的底色**不是半透明白**，且文字/底色对比度过 4.5:1 ——
+   * 只查「不再是那个具体的旧值」的话，改成另一个同样发灰的半透明白
+   * 也能混过去。
+   */
+  const saveBtn = await page.evaluate(() => {
+    const b = document.querySelector('.result__save-btn')
+    if (!b) return null
+    const cs = getComputedStyle(b)
+
+    // 解析 rgb()/rgba()，算 WCAG 相对亮度
+    const parse = (s) => (s.match(/[\d.]+/g) || []).map(Number)
+    const lum = (rgb) => {
+      const [r, g, bl] = rgb.slice(0, 3).map((v) => {
+        const c = v / 255
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * bl
+    }
+    const fg = parse(cs.color)
+    // 渐变按钮：取 background-image 里第一个色标
+    const stops = [...cs.backgroundImage.matchAll(/rgba?\(([^)]+)\)/g)].map((m) => parse(m[1]))
+    const bg = stops.length ? stops[0] : parse(cs.backgroundColor)
+    const [a, b2] = [lum(fg), lum(bg)].sort((x, y) => y - x)
+    return {
+      bgImage: cs.backgroundImage,
+      alpha: stops.length ? (stops[0][3] ?? 1) : (parse(cs.backgroundColor)[3] ?? 1),
+      contrast: +((a + 0.05) / (b2 + 0.05)).toFixed(2),
+      disabled: b.disabled,
+    }
+  })
+  check('「记下来」按钮存在', !!saveBtn, JSON.stringify(saveBtn))
+  if (saveBtn) {
+    check(
+      '「记下来」是实色不是半透明白',
+      saveBtn.alpha >= 0.99,
+      `alpha = ${saveBtn.alpha}`,
+    )
+    check(
+      '「记下来」字色对比度过 4.5:1',
+      saveBtn.contrast >= 4.5,
+      `contrast = ${saveBtn.contrast}:1`,
+    )
+    check('「记下来」未被禁用', saveBtn.disabled === false, `disabled = ${saveBtn.disabled}`)
+  }
+
+  /*
+   * 3.95 关闭按钮是画出来的向量，不是字符 `✕`。
+   *
+   * 用户原话：「这个退出的 x 还是不好看，改」。
+   * 字符 `✕` 走系统字体：笔画粗细由字体设计者定、光学中心不受布局控制、
+   * 部分中文字体里没有 U+2715 会回退成乘号或豆腐块。
+   *
+   * 同时查**居中** —— 换图标时最容易出的就是「块级盒子贴左上角」，
+   * 抽屉那边实测偏了 10.5px 才被发现。这里留 1px 容差。
+   */
+  const closeBtn = await page.evaluate(() => {
+    const b = document.querySelector('.result__close')
+    if (!b) return null
+    const svg = b.querySelector('svg')
+    const bb = b.getBoundingClientRect()
+    const sb = svg?.getBoundingClientRect()
+    return {
+      hasSvg: !!svg,
+      glyph: b.innerText.trim(),
+      dx: sb ? Math.abs(sb.x + sb.width / 2 - (bb.x + bb.width / 2)) : null,
+      dy: sb ? Math.abs(sb.y + sb.height / 2 - (bb.y + bb.height / 2)) : null,
+      size: Math.round(bb.width),
+    }
+  })
+  check('结果卡关闭按钮存在', !!closeBtn, JSON.stringify(closeBtn))
+  if (closeBtn) {
+    check('关闭按钮是 svg 不是字符', closeBtn.hasSvg && closeBtn.glyph === '', JSON.stringify(closeBtn))
+    check(
+      '关闭叉号在按钮正中（容差 1px）',
+      closeBtn.dx !== null && closeBtn.dx <= 1 && closeBtn.dy <= 1,
+      `dx = ${closeBtn.dx}, dy = ${closeBtn.dy}`,
+    )
+  }
 }
 
 /*

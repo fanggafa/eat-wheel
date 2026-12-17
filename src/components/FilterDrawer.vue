@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, reactive, watch } from 'vue'
+import CloseIcon from '@/components/CloseIcon.vue'
 import { CATEGORY_TAGS, DISH_MEAL_TIMES, FLAVOR_TAGS, MEAL_LABELS, type WheelFilters } from '@/types'
 import { toggleInArray } from '@/utils/common'
 
@@ -115,7 +116,9 @@ function apply(): void {
       <section class="drawer" role="dialog" aria-label="筛选">
         <header class="drawer__head">
           <h2>筛选菜品</h2>
-          <button type="button" class="drawer__close" aria-label="关闭" @click="emit('close')">✕</button>
+          <button type="button" class="drawer__close" aria-label="关闭" @click="emit('close')">
+            <CloseIcon :size="15" :weight="2" />
+          </button>
         </header>
 
         <div class="drawer__body">
@@ -230,7 +233,22 @@ function apply(): void {
   font-size: 17px;
 }
 
+/*
+ * 关闭按钮。
+ *
+ * `display: grid; place-items: center` 是**换图标才暴露出来的**坑：
+ * 原来这里装的是字符 `✕`，按钮宽度 36、文字宽度也就 10 来 px，
+ * 浏览器默认的文本居中让它看着是正的 —— 但那份居中来自「按钮里的文字」，
+ * 不是来自布局。换成 `<svg>` 之后子元素是块级盒子，贴着内容区左上角排，
+ * 实测图标中心比按钮中心**偏左 10.5px**（36 宽的按钮里差出这个数，
+ * 肉眼一眼能看出不是正圆）。
+ *
+ * 所以居中的责任从「文本的默认行为」改成「布局明说」。结果卡上的
+ * `.result__close` 一直是这么写的，这里跟上同一套。
+ */
 .drawer__close {
+  display: grid;
+  place-items: center;
   width: 36px;
   height: 36px;
   border-radius: 50%;
