@@ -522,6 +522,20 @@ onBeforeUnmount(() => {
               :flavor-tags="resultDish.flavorTags"
             >
               <!--
+                收藏星 + 启用开关放进卡片右上角的 `#action` 插槽 —— 和菜谱页、
+                详情页 hero 完全同一个位置、同一个组件。
+
+                之前这里把它们塞在底部按钮行里（`#action` 空着），是这张卡
+                唯一一处不用插槽的地方，后果就是截图里那副样子：一个 34px 宽、
+                75px 高的竖条贴在「看做法」右边，比主按钮高 27px，右边界还
+                比主按钮多探出 44px —— 右边一片参差。而 `DishCard` 早就
+                为这件事留好了位置，两个页面都在用，只有这里绕开了它。
+              -->
+              <template #action>
+                <DishActions flat :dish="resultDish" @toggled="onDishChanged" @favorited="onDishChanged" />
+              </template>
+
+              <!--
                 「记到哪一餐？」「就吃这个」这一整块 1.9.5 删掉了。
 
                 用户的原话：「卡片做记录的功能也可以删了」。它原本是
@@ -532,25 +546,14 @@ onBeforeUnmount(() => {
                 现在结果卡只回答「今天吃哪道」：想吃就看做法，不想再抽到就停用，
                 觉得好就收藏。三个动作都在这一页里闭环，不需要跳去处。
               -->
+              <!--
+                主按钮现在独占一行 —— 动作区搬去右上角之后，这一行只剩它一个，
+                `flex: 1` 也就不需要了。
+              -->
               <div class="result__actions">
-                <button type="button" class="btn btn--primary" style="flex: 1" @click="viewRecipe">
+                <button type="button" class="btn btn--primary result__go" @click="viewRecipe">
                   看做法
                 </button>
-                <!--
-                  启用 / 停用 + 收藏都放这一行（1.9.4）。
-
-                  抽到「双皮奶」但今天不想吃甜的时候，用户此刻的念头往往是
-                  「这道别再来烦我」，而这正是停用能做的事 —— 之前必须
-                  先记住是哪一页、退出去找，念头早凉了。
-
-                  收藏原先单独写在这儿，和菜谱卡上那颗是同一样东西的两份实现。
-                  现在统一成 `DishActions`：同一个「启用 ｜ 停用 + 星星」的组合
-                  只有一套代码，传 `flat` 换成深色卡的配色。
-
-                  顺序是「看做法（主）→ 启用 / 收藏（管理）」：
-                  管理性质的控件排最后，不和主动作抢注意力。
-                -->
-                <DishActions flat :dish="resultDish" @toggled="onDishChanged" @favorited="onDishChanged" />
               </div>
 
               <!--
@@ -887,7 +890,12 @@ onBeforeUnmount(() => {
   width: 100%;
   max-width: 358px;
   margin: 0;
-  padding: 26px 22px 18px;
+  /*
+   * 上内边距 46px（原 26）：关闭按钮现在占卡片左上角（见 `.result__close`），
+   * 它 30px 高、距顶 10px，占到 y=40；内容从这里往下才开始，两者留 6px 不碰。
+   * 多出来的 20px 由底部动作行省回来 —— 动作区搬进卡头之后那一行少了 27px。
+   */
+  padding: 46px 22px 18px;
   border-radius: 22px;
   background: linear-gradient(140deg, #3a2f33 0%, #4a3a3f 100%);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -895,10 +903,21 @@ onBeforeUnmount(() => {
   box-shadow: 0 18px 48px rgba(38, 26, 30, 0.5);
 }
 
+/*
+ * 关闭按钮在**左上角**。
+ *
+ * 它原先在右上角，但那正是 `DishCard` 的 `#action` 插槽 —— 收藏星和启停
+ * 搬进去之后两者会叠在一起。三个页面里就这一张卡有「关闭」（另外两个是
+ * 独立页面，靠返回），所以该让路的是关闭按钮：动作区的位置是全站统一的，
+ * 不能为一个弹窗破例。
+ *
+ * 左上角也是弹窗关闭的常见位置（iOS 的活动视图、安卓的底部表单都这样），
+ * 而且它离右上角那两个圆钮远，误触不到。
+ */
 .result__close {
   position: absolute;
   top: 10px;
-  right: 10px;
+  left: 10px;
   z-index: 2;
   width: 30px;
   height: 30px;
@@ -948,12 +967,22 @@ onBeforeUnmount(() => {
 
 /*
  * 卡头由 <DishCard> 负责（图标底托、菜名、分类→口味的标签行）。
- * 这一页只补两件事：
- *   1. 右上角压着关闭按钮，标题行要让出这条缝；
- *   2. 深色底上的星要换成半透明白底 —— 粉色圆底在深墨上会糊成一团。
+ * 这一页只补一件事：深色底上的星要换成半透明白底 ——
+ * 粉色圆底在深墨上会糊成一团（`FavoriteButton` 的 `flat`）。
+ *
+ * 这里**不再需要给卡头留右内边距**。控制关闭按钮时曾用 `padding-right: 30px`
+ * 让它不压到菜名；现在右上角这列由 `#action` 插槽占位，它是 `.dishcard__head`
+ * 的 flex 子元素，本身就把宽度让出来了。再加内边距就是**重复让位** ——
+ * 实测标签被挤成三行（55px，原来 25px），动作区还停在离右边 44px 的地方，
+ * 右边凭空空出一条。
  */
-.result__card :deep(.dishcard__head) {
-  padding-right: 30px;
+/*
+ * 动作区在卡头里的对齐：`DishCard` 的 `.dishcard__head` 是 `align-items: flex-start`，
+ * 图标底托 52px、动作区竖排 75px（34 + 7 + 34），不补一条就会贴着卡片顶边。
+ * 这里把动作区往下压 4px，让它和图标底托的视觉中心对齐。
+ */
+.result__card :deep(.dishcard__actions) {
+  margin-top: 4px;
 }
 
 /*
@@ -997,31 +1026,23 @@ onBeforeUnmount(() => {
 }
 
 /*
- * 动作行：左边「看做法」占满剩余宽度，右边一列「★ / 启停」。
+ * 动作行：现在整行只有「看做法」一个按钮。
  *
- * 用户的要求是「收藏按钮上移一部分，启用按钮做到收藏下面」，
- * 以及后来的「启停按钮也做成和收藏按钮一样大小的圆形，统一一下」。
- * 这两条都落在 `DishActions` 里（全站一套），这里只负责摆放整组：
- * 它宽度固定 34px，剩下的全给主按钮。
- *
- * 早先这里三个东西横排（看做法 + 开关 + 星），量到整组吃掉 126px，
- * 主按钮被压到 75px、文字折成两行。竖排之后主按钮能吃到 238px 以上。
+ * 收藏星和启停已经搬进卡头右上角的 `#action` 插槽（和菜谱页、详情页同一处）。
+ * 这一行不再需要 `display: flex` 去分配左右宽度，也不需要 `align-items` 去
+ * 对齐那列 75px 高的竖条 —— 之前正是它让主按钮比竖条矮、右边界还错位。
  */
 .result__actions {
-  display: flex;
-  gap: 10px;
   margin-top: 18px;
-  align-items: center;
 }
 
 /*
- * 主按钮：吃掉整行剩下的宽度，48px 高。
+ * 主按钮：撑满整行，48px 高。
  * 48px 是拇指最容易命中的高度（iOS HIG 建议 44 以上），
  * 放在弹窗里也撑得住「这是主动作」的分量。
  */
 .result__actions .btn--primary {
-  flex: 1;
-  min-width: 0;
+  width: 100%;
   height: 48px;
   font-size: 16px;
   font-weight: 700;
@@ -1083,30 +1104,33 @@ onBeforeUnmount(() => {
 }
 
 /*
- * 「记下来」按钮：比「看做法」矮一档（42px vs 48px），而且是**描边**不是实心粉。
+ * 「记下来」按钮：比「看做法」矮一档（42px vs 48px），降一档权重。
  *
  * 一版这里用了 `btn--primary`，截图一看两个实心粉块上下摞着，一样重 ——
  * 用户会停在卡片上犹豫「我到底该点哪个」。主决定是「看做法」（用户刚抽到
  * 一道菜，第一反应是看看怎么做），「记下来」是顺手才做的下一步。
- * 描边把第二条路径降一档，同时仍然看得见、点得到。
+ *
+ * 但也不能用**描边**：深色底上一条半透明灰线，实拍出来是「禁用态」的样子
+ * （用户的原话是这整块排版难看）。改成浅一档的实心填充 —— 比主按钮浅、
+ * 比背景亮，既降了权重又明确是能点的。
  */
 .result__save-btn {
   height: 42px;
   font-size: 15px;
   font-weight: 700;
   border-radius: 12px;
+  border: none;
 }
 
 .result__save-btn--idle {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.2);
   color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.42);
 }
 
-/* 已记下：去掉边框的存在感，弱化成「状态」而不是「可点的按钮」 */
+/* 已记下：弱化成「状态」而不是「可点的按钮」 */
 .result__save-btn--done {
   background: transparent;
-  color: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.26);
+  color: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.22);
 }
 </style>

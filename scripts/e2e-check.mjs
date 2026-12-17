@@ -1126,8 +1126,8 @@ if (wheelCanvasBox) {
    *   「启停按钮也做成和收藏按钮一样大小的圆形，统一一下」→ 34×34 且同尺寸；
    *   「别又搞几套代码」→ 三处共用 DishActions，这里量到的就是同组件产物。
    *
-   * 顺带守一条：这一列必须只有 34px 宽。改回横排会立刻变 76px，
-   * 主按钮就得少 42px —— 那正是这一整轮返工的起点。
+   * 顺带守一条：这一列必须只有 34px 宽。它现在占的是卡头右上角，
+   * 宽一点就会把菜名和标签挤窄。
    */
   const stackGeom = await page.evaluate(() => {
     const acts = document.querySelector('.result .dish-actions')
@@ -1136,8 +1136,11 @@ if (wheelCanvasBox) {
     if (!acts || !star || !seg) return { ok: false, why: '缺控件' }
     const s = star.getBoundingClientRect()
     const g = seg.getBoundingClientRect()
+    const ax = acts.getBoundingClientRect()
     const btn = document.querySelector('.result__actions .btn--primary')
     const br = btn ? btn.getBoundingClientRect() : null
+    const card = document.querySelector('.result')
+    const cr = card ? card.getBoundingClientRect() : null
     return {
       starW: +s.width.toFixed(1),
       starH: +s.height.toFixed(1),
@@ -1145,10 +1148,15 @@ if (wheelCanvasBox) {
       segH: +g.height.toFixed(1),
       segTop: Math.round(g.top),
       starTop: Math.round(s.top),
-      actsW: Math.round(acts.getBoundingClientRect().width),
+      actsW: Math.round(ax.width),
+      actsRight: Math.round(ax.right),
+      actsTop: Math.round(ax.top),
       radius: getComputedStyle(seg).borderRadius,
       btnW: br ? Math.round(br.width) : 0,
       btnH: br ? Math.round(br.height) : 0,
+      btnRight: br ? Math.round(br.right) : 0,
+      btnTop: br ? Math.round(br.top) : 0,
+      cardRight: cr ? Math.round(cr.right) : 0,
     }
   })
   check(
@@ -1164,8 +1172,24 @@ if (wheelCanvasBox) {
       stackGeom.radius === '50%',
     `星 ${stackGeom.starW}×${stackGeom.starH} 开关 ${stackGeom.segW}×${stackGeom.segH} 圆角 ${stackGeom.radius}`,
   )
+  /*
+   * 动作区在**卡头右上角**，不在底部按钮行里。
+   *
+   * 它原先和「看做法」挤在同一行：那列竖起来 75px 高，旁边的按钮 48px，
+   * 于是右边探出 44px、上下各错一截 —— 用户截图说「这个排版好难看」。
+   * 现在走 `DishCard` 的 `#action` 插槽，和菜谱页、详情页同一个位置。
+   *
+   * 两条几何不变量：
+   *   actsTop < btnTop —— 它必须在主按钮上方（在卡头里，不在按钮行里）；
+   *   actsRight === btnRight —— 右边界对齐卡内容边，别又探出去。
+   */
   check(
-    '主按钮吃满剩余宽度（≥220px、48px 高，没折行）',
+    '结果卡动作区在卡头右上角、右边界和主按钮对齐',
+    stackGeom.actsTop < stackGeom.btnTop && stackGeom.actsRight === stackGeom.btnRight,
+    `动作区 right=${stackGeom.actsRight} top=${stackGeom.actsTop}；主按钮 right=${stackGeom.btnRight} top=${stackGeom.btnTop}`,
+  )
+  check(
+    '主按钮独占一行（≥220px、48px 高，没折行）',
     stackGeom.btnW >= 220 && stackGeom.btnH === 48,
     `看做法 ${stackGeom.btnW}×${stackGeom.btnH}`,
   )
