@@ -1571,6 +1571,18 @@ await shot('09-recipes-filters')
       `toast=「${toast}」`,
     )
 
+    /*
+     * 记完必须把结果卡收掉。
+     *
+     * 这一条是补的缺口：上面只断言了「不报错」，所以卡片一动不动、
+     * 按钮变灰「已记下」的那种「点了像没反应」的状态能一路绿着过去 ——
+     * 用户就是这么发现的（「点击了已记下，但卡片没关闭，修一下」）。
+     * 成功有两条明确证据，缺一不可：卡片消失 + toast 说清下一步。
+     */
+    const maskGone = await page.evaluate(() => !document.querySelector('.result-mask'))
+    check('记完自动关掉结果卡', maskGone)
+    check('记完的提示指向买菜页', /买菜/.test(toast), `toast=「${toast}」`)
+
     await page.goto(BASE + '/#/list', { waitUntil: 'networkidle' })
     await page.waitForTimeout(1800)
     const shop = await page.evaluate(() => {
