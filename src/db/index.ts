@@ -108,6 +108,15 @@ const upgradeOptions: Parameters<typeof openDB<EatWheelDB>>[2] = {
   },
 }
 
+/**
+ * 预设菜品不可删除时抛出的错误文案。
+ *
+ * 这句话是**给用户看的**，会原样进 toast。它原本在三个地方各写了一遍
+ * （`db.removeDish`、store 的 `remove`、详情页的删除失败分支），
+ * 改一处措辞就漏两处 —— 而用户看到的是同一句提示的三个版本。
+ */
+export const ERR_PRESET_LOCKED = '预设菜品不可删除'
+
 export function getDB(): Promise<IDBPDatabase<EatWheelDB>> {
   if (!dbPromise) {
     dbPromise = openWithRequiredStores()
@@ -303,7 +312,7 @@ export async function deleteDish(id: string): Promise<void> {
   const db = await getDB()
   const dish = await db.get('dishes', id)
   if (!dish) return
-  if (dish.isPreset) throw new Error('预设菜品不可删除')
+  if (dish.isPreset) throw new Error(ERR_PRESET_LOCKED)
   await db.delete('dishes', id)
 }
 

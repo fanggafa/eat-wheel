@@ -1,5 +1,5 @@
 import type { CatalogEntry } from '@/db/catalog'
-import { ingredientGroupOf } from '@/db/knowledge'
+import { ingredientList } from '@/db/catalog'
 
 /**
  * 食材 → 推荐菜。
@@ -15,7 +15,9 @@ export async function recommendByIngredients(selected: string[]): Promise<Catalo
   const { CATALOG } = await import('@/db/catalog-rows')
   const wanted = new Set(selected)
   const scored = CATALOG.map((entry) => {
-    const ings = entry.ingredients.split('/').filter(Boolean)
+    // 用 catalog 的 `ingredientList`，不再手写 `split('/').filter(Boolean)`：
+    // 同一套拆分规则散在多处，改一处就漂一处。
+    const ings = ingredientList(entry)
     const hit = ings.filter((i) => wanted.has(i)).length
     return { entry, hit }
   })
@@ -24,10 +26,4 @@ export async function recommendByIngredients(selected: string[]): Promise<Catalo
     .sort((a, b) => b.hit - a.hit || a.entry.name.localeCompare(b.entry.name, 'zh'))
     .slice(0, 8)
     .map((s) => s.entry)
-}
-
-/** 某样食材属于哪个大类（查不到就是没有归类） */
-export function groupsOf(ingredient: string): string[] {
-  const g = ingredientGroupOf(ingredient)
-  return g ? [g] : []
 }

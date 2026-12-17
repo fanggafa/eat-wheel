@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { Dish, DishFilterParams, MealTime } from '@/types'
+import type { Dish, DishFilterParams } from '@/types'
+import { matchesDish } from '@/utils/filter'
+import { ERR_PRESET_LOCKED } from '@/db'
 import * as db from '@/db'
 
 export const useDishStore = defineStore('dishes', () => {
@@ -11,6 +13,21 @@ export const useDishStore = defineStore('dishes', () => {
   /** 我的收藏：全站唯一来源，我的页计数 / 菜谱页列表都读它 */
   const favorites = computed(() => dishes.value.filter((d) => d.isFavorite))
 
+  /*
+   * 四个计数在这里导出，不在页面里各自 `.length`。
+   *
+   * 原本「停用几道」在两个页面各推了一遍（我的页写
+   * `dishes.length - enabledDishes.length`，菜谱页另建 totalCount / enabledCount
+   * 三个 computed 再相减），「收藏几道」也是两处各写一次。
+   * 这类「同一个数算两遍」不会立刻出错，但会漂：某天有人给收藏加了过滤条件
+   * （比如排除停用的），只改一处，两页显示的数字就不一致了 ——
+   * 而用户看到的是同一份数据的两个答案。
+   */
+  const totalCount = computed(() => dishes.value.length)
+  const enabledCount = computed(() => enabledDishes.value.length)
+  const disabledCount = computed(() => totalCount.value - enabledCount.value)
+  const favoriteCount = computed(() => favorites.value.length)
+
   async function load(force = false): Promise<void> {
     if (loaded.value && !force) return
     dishes.value = await db.getAllDishes()
@@ -18,7 +35,7 @@ export const useDishStore = defineStore('dishes', () => {
   }
 
   /**
-   * 唯一筛选实现：同维或、跨维与。
+   * 筛选：同维或、跨维与。判据本体在 `utils/filter.ts` 的 `matchesDish`。
    *
    * 三个维度各回答一个问题，互不重叠：
    * 时段 = 什么时候吃，口味 = 想要什么味道，菜品分类 = 想吃哪一类菜。
@@ -27,17 +44,13 @@ export const useDishStore = defineStore('dishes', () => {
    * 面板给大类，`includes` 比永远为假，勾了就是 0 道），修完之后问题变成另一个：
    * 六个大类每个都命中一百多道菜，勾了几乎筛不掉什么，而食材页本来就能按
    * 三级分类精确挑到某一样。留着只是一排占地方的按钮，所以数据模型一起删干净。
+   *
+   * 这里只负责**在哪个数据源上迭代**（转盘的候选池是启用的菜）；
+   * 「一条菜命中没命中」的判据不在这里重写 —— 菜谱页要能筛停用菜和收藏，
+   * 但判据必须是同一份，否则两个页面会对同一组条件给出不同答案。
    */
   function filter(params: Partial<DishFilterParams>): Dish[] {
-    const mealTime = params.mealTime ?? ''
-    const flavors = params.flavors ?? []
-    const categories = params.categories ?? []
-    return enabledDishes.value.filter((dish) => {
-      if (mealTime && !dish.mealTimes.includes(mealTime as MealTime)) return false
-      if (flavors.length && !flavors.some((f) => dish.flavorTags.includes(f))) return false
-      if (categories.length && !categories.some((c) => dish.categoryTags.includes(c))) return false
-      return true
-    })
+    return enabledDishes.value.filter((dish) => matchesDish(dish, params))
   }
 
   /**
@@ -85,7 +98,7 @@ export const useDishStore = defineStore('dishes', () => {
 
   async function remove(id: string): Promise<void> {
     const dish = byId(id)
-    if (dish?.isPreset) throw new Error('预设菜品不可删除')
+    if (dish?.isPreset) throw new Error(ERR_PRESET_LOCKED)
     await db.deleteDish(id)
     await load(true)
   }
@@ -103,6 +116,10 @@ export const useDishStore = defineStore('dishes', () => {
     byId,
     byName,
     remove,
+    totalCount,
+    enabledCount,
+    disabledCount,
+    favoriteCount,
   }
 })
 

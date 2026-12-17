@@ -51,7 +51,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 <template>
   <Teleport to="body">
     <Transition name="confirm">
-      <div v-if="open" class="confirm-mask" @click.self="emit('cancel')">
+      <div v-if="open" class="confirm-mask overlay" @click.self="emit('cancel')">
         <div class="confirm" role="dialog" aria-modal="true">
           <h2 class="confirm__title">{{ title }}</h2>
           <p v-if="message" class="confirm__msg">{{ message }}</p>
@@ -76,13 +76,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </template>
 
 <style scoped>
+/*
+ * 遮罩本体在全局 `.overlay`（fixed 铺满 + 居中 + 底色），
+ * 这里只剩它自己的层级和留白 —— 确认框压在所有东西最上面（90）。
+ */
 .confirm-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(58, 47, 51, 0.34);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 20px 24px;
   z-index: 90;
 }

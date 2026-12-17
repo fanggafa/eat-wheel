@@ -2,9 +2,10 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { INGREDIENT_GROUPS } from '@/db/knowledge'
-import { type CatalogEntry, ingredientList } from '@/db/catalog'
+import { type CatalogEntry, categoryList, flavorList, ingredientList, mealsOf } from '@/db/catalog'
 import { useDishStore, useUiStore } from '@/stores'
-import { candyClass } from '@/utils/common'
+import { MEAL_LABELS } from '@/types'
+import { toggleInArray } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
 import { ingredientGroupIcon } from '@/utils/ingredient-icon'
 import { recommendByIngredients } from '@/utils/ai'
@@ -12,6 +13,7 @@ import { useDishActions } from '@/composables/useDishActions'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import DishCard from '@/components/DishCard.vue'
 import PageHead from '@/components/PageHead.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import SearchBox from '@/components/SearchBox.vue'
 
 const router = useRouter()
@@ -146,9 +148,7 @@ function stepPreview(steps: string): string {
 }
 
 function toggleIngredient(name: string): void {
-  const idx = selected.value.indexOf(name)
-  if (idx >= 0) selected.value.splice(idx, 1)
-  else selected.value.push(name)
+  toggleInArray(selected.value, name)
 }
 
 function removeIngredient(name: string): void {
@@ -200,16 +200,6 @@ async function openRecipe(entry: CatalogEntry): Promise<void> {
     return
   }
   router.push(`/recipes/${dish.id}`)
-}
-
-/** 餐段码 'b/l' → '早餐 / 午餐' */
-const MEAL_TEXT: Record<string, string> = { b: '早餐', l: '午餐', d: '晚餐' }
-function mealText(meals: string): string {
-  return meals
-    .split('/')
-    .map((c) => MEAL_TEXT[c])
-    .filter(Boolean)
-    .join(' / ')
 }
 
 /** 这道菜是否已收藏（读的就是候选池那条记录的 isFavorite） */
@@ -328,10 +318,10 @@ onMounted(() => {
         </div>
       </template>
 
-      <div v-else class="empty">
-        <div class="empty__icon">🔍</div>
+      <EmptyState v-else>
+        <template #icon>🔍</template>
         <p>没找到这个食材，换个关键词试试</p>
-      </div>
+      </EmptyState>
     </section>
 
     <template v-if="selected.length">
@@ -340,11 +330,11 @@ onMounted(() => {
           推荐菜品 <small>{{ recommendations.length }} 道</small>
         </h2>
 
-        <div v-if="!recommendations.length" class="empty">
-          <div class="empty__icon">🥲</div>
+        <EmptyState v-if="!recommendations.length">
+          <template #icon>🥲</template>
           <p>这个组合暂时没有合适的菜品</p>
           <p class="small">可以少选一种食材再试试</p>
-        </div>
+        </EmptyState>
 
         <DishCard
           v-for="(recipe, index) in recommendations"
@@ -353,9 +343,9 @@ onMounted(() => {
           :class="{ 'recipe--featured': index === 0 }"
           :name="recipe.name"
           :icon="dishIcon(recipe.name, ingredientList(recipe))"
-          :flavor-tags="recipe.flavors.split('/').filter(Boolean)"
-          :category-tags="recipe.categories.split('/').filter(Boolean)"
-          :meal-labels="[mealText(recipe.meals)]"
+          :flavor-tags="flavorList(recipe)"
+          :category-tags="categoryList(recipe)"
+          :meal-labels="mealsOf(recipe).map((m) => MEAL_LABELS[m])"
           :badge="index === 0 ? '最佳匹配' : ''"
           :featured="index === 0"
           role="button"

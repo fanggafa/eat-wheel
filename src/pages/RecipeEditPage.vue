@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { useDishStore, useUiStore } from '@/stores'
 import { CATEGORY_TAGS, DISH_MEAL_TIMES, FLAVOR_TAGS, MEAL_LABELS, type MealTime } from '@/types'
 import TopBar from '@/components/TopBar.vue'
-import { candyClass } from '@/utils/common'
+import EmptyState from '@/components/EmptyState.vue'
+import { candyClass, toggleInArray } from '@/utils/common'
 
 /**
  * 菜谱编辑页。
@@ -47,9 +48,7 @@ const saving = ref(false)
 const notFound = ref(false)
 
 function toggleFlavor(tag: string): void {
-  const idx = form.flavorTags.indexOf(tag)
-  if (idx >= 0) form.flavorTags.splice(idx, 1)
-  else form.flavorTags.push(tag)
+  toggleInArray(form.flavorTags, tag)
 }
 
 /**
@@ -60,15 +59,11 @@ function toggleFlavor(tag: string): void {
  * 它本来就是这道菜的一部分，不该只读。
  */
 function toggleCategory(tag: string): void {
-  const idx = form.categoryTags.indexOf(tag)
-  if (idx >= 0) form.categoryTags.splice(idx, 1)
-  else form.categoryTags.push(tag)
+  toggleInArray(form.categoryTags, tag)
 }
 
 function toggleMeal(meal: MealTime): void {
-  const idx = form.mealTimes.indexOf(meal)
-  if (idx >= 0) form.mealTimes.splice(idx, 1)
-  else form.mealTimes.push(meal)
+  toggleInArray(form.mealTimes, meal)
 }
 
 async function save(): Promise<void> {
@@ -193,13 +188,13 @@ onMounted(async () => {
   <div class="page page--with-topbar page--no-nav">
     <TopBar title="编辑菜谱" fallback="/recipes" />
 
-    <div v-if="loaded && notFound" class="card empty">
-      <div class="empty__icon">🍽️</div>
+    <EmptyState v-if="loaded && notFound" card>
+      <template #icon>🍽️</template>
       <p>没有找到这道菜谱</p>
-      <router-link to="/recipes" class="btn btn--soft btn--sm" style="margin-top: 14px">
-        回菜谱列表
-      </router-link>
-    </div>
+      <template #action>
+        <router-link to="/recipes" class="btn btn--soft btn--sm">回菜谱列表</router-link>
+      </template>
+    </EmptyState>
 
     <form v-else-if="loaded" class="form" @submit.prevent="save">
       <label class="field">

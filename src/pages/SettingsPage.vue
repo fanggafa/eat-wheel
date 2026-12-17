@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import TopBar from '@/components/TopBar.vue'
+import ChevronIcon from '@/components/ChevronIcon.vue'
 import ListRow from '@/components/ListRow.vue'
 import { useInstall } from '@/composables/useInstall'
 import { useDishStore, useUiStore } from '@/stores'
@@ -140,23 +141,7 @@ const storageHint = computed(
                 {{ alreadyInstalled ? '已经装好了，可以离线打开' : 'iPhone / 安卓 / 电脑，各端的安装步骤' }}
               </span>
             </span>
-            <svg
-            class="guides__arrow"
-            :class="{ 'guides__arrow--up': guideOpen }"
-            viewBox="0 0 12 12"
-            width="12"
-            height="12"
-            aria-hidden="true"
-          >
-            <path
-              d="M2.5 4.5 6 8l3.5-3.5"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+            <ChevronIcon class="guides__arrow" :open="guideOpen" />
           </button>
           <button
             v-if="canInstallNow"
@@ -310,16 +295,10 @@ const storageHint = computed(
   color: var(--muted);
 }
 
-/* 折线箭头而不是字符 `▾`：字符的粗细/基线随正文字体变，和其他页的箭头对不齐。 */
+/* 箭头本体在 `ChevronIcon`；这里只剩颜色（它跟随 currentColor）。 */
 .guides__arrow {
   flex-shrink: 0;
-  display: block;
   color: var(--muted);
-  transition: transform 0.18s ease;
-}
-
-.guides__arrow--up {
-  transform: rotate(180deg);
 }
 
 .guides__body {

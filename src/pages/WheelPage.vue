@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
 import WheelCanvas from '@/components/WheelCanvas.vue'
 import FilterDrawer from '@/components/FilterDrawer.vue'
 import DishActions from '@/components/DishActions.vue'
 import DishCard from '@/components/DishCard.vue'
 import PageHead from '@/components/PageHead.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import ChevronIcon from '@/components/ChevronIcon.vue'
 import FavoriteToggle from '@/components/FavoriteToggle.vue'
 import { useDishStore, useUiStore } from '@/stores'
 import { useListStore } from '@/stores/list'
@@ -62,7 +65,8 @@ const poolDishes = computed(() =>
   onlyFavorite.value ? candidates.value.filter((d) => d.isFavorite) : candidates.value,
 )
 
-const favoriteCount = computed(() => dishStore.favorites.length)
+/* 收藏数读 store 的 getter（菜谱页、我的页读的是同一个），不在本页重算。 */
+const { favoriteCount } = storeToRefs(dishStore)
 
 const filterChips = computed(() => {
   const chips: string[] = []
@@ -194,9 +198,23 @@ function handleCenterClick(): void {
   void spinNow()
 }
 
-function applyFilters(next: WheelFilters): void {
-  filters.value = next
-  drawerVisible.value = false
+/**
+ * 候选池换了之后必须一起做的收尾动作。
+ *
+ * 五个动作要么全做、要么别做：清空盘面（`wheelDishes`）、收掉结果卡、
+ * 复位 `spinning`、重摆 12 格、把「转过没」置回 false。
+ * 少做任何一步都会留下不一致 —— 最典型的是「盘面还是旧池子的 12 道、
+ * 而候选已经换了」，用户点 GO 转出来的和看到的对不上。
+ *
+ * 抽出来的直接原因是这段逻辑原本在 `applyFilters` / `resetFilters` /
+ * `toggleOnlyFavorite` 里**各抄了一遍**，第三次出现时就该合并了：
+ * 上面 `toggleOnlyFavorite` 的注释自己都写着「抽一小段公共逻辑是因为这几个
+ * 动作必须一起做」，但只抽了一半 —— 说明知道该抽，只是没抽完。
+ *
+ * 三个入口现在各自只改自己那一两个 `ref`（筛选条件 / 收藏开关），
+ * 然后调这里。以后谁再加一个「换池子」的入口，也不会漏步。
+ */
+function resetWheel(): void {
   wheelDishes.value = []
   resultDish.value = null
   /*
@@ -213,33 +231,26 @@ function applyFilters(next: WheelFilters): void {
   hasSpun.value = false
 }
 
+function applyFilters(next: WheelFilters): void {
+  filters.value = next
+  drawerVisible.value = false
+  resetWheel()
+}
+
 function resetFilters(): void {
   filters.value = { mealTime: '', flavors: [], categories: [] }
   // 「重置」是回到「什么条件都没有」，收藏开关也该一起关掉，
   // 否则用户点了重置，盘面却还是只有收藏那几道，看着像没生效
   onlyFavorite.value = false
   drawerVisible.value = false
-  wheelDishes.value = []
-  resultDish.value = null
-  primeWheel()
-  hasSpun.value = false
+  resetWheel()
 }
 
-/**
- * 切换「只看收藏」。
- *
- * 和 `applyFilters` 走同一套收尾：清盘面、收结果、复位 spinning、重摆 12 格。
- * 抽一小段公共逻辑是因为这几个动作必须一起做 —— 少做一步就会留下
- * 「盘面是旧池子、候选是新池子」的不一致（正是之前修过的那类 bug）。
- */
+/** 切换「只看收藏」：换池子，收尾同上。 */
 function toggleOnlyFavorite(): void {
   if (spinning.value) return
   onlyFavorite.value = !onlyFavorite.value
-  wheelDishes.value = []
-  resultDish.value = null
-  spinning.value = false
-  primeWheel()
-  hasSpun.value = false
+  resetWheel()
 }
 
 /**
@@ -422,16 +433,7 @@ onBeforeUnmount(() => {
         箭头朝下而不是朝右：朝右是「跳到另一个页面」，而这里是就地展开抽屉，
         朝下才对得上「从这里拉出来一层」。
       -->
-      <svg class="filter-bar__arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-        <path
-          d="M2.5 4.5 6 8l3.5-3.5"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.7"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
+      <ChevronIcon class="filter-bar__arrow" :weight="1.7" />
     </button>
 
     <!--
@@ -487,8 +489,8 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
-    <div v-else class="card empty">
-      <div class="empty__icon">🍽️</div>
+    <EmptyState v-else card>
+      <template #icon>🍽️</template>
       <!--
         空池要说清是哪一种空法。
         开着「只看收藏」但一道都没收藏时，标准文案「当前筛选条件下没有候选菜品」
@@ -502,10 +504,12 @@ onBeforeUnmount(() => {
       <template v-else>
         <p>当前筛选条件下没有候选菜品</p>
       </template>
-      <button type="button" class="btn btn--soft btn--sm" style="margin-top: 12px" @click="resetFilters">
-        {{ onlyFavorite ? '看全部菜品' : '重置筛选' }}
-      </button>
-    </div>
+      <template #action>
+        <button type="button" class="btn btn--soft btn--sm" @click="resetFilters">
+          {{ onlyFavorite ? '看全部菜品' : '重置筛选' }}
+        </button>
+      </template>
+    </EmptyState>
 
     <!--
       结果是弹窗，不是页面里的一段。
@@ -518,7 +522,7 @@ onBeforeUnmount(() => {
     -->
     <Teleport to="body">
       <Transition name="result">
-        <div v-if="resultDish" class="result-mask" @click.self="closeResult">
+        <div v-if="resultDish" class="result-mask overlay" @click.self="closeResult">
           <section class="card result" role="dialog" aria-modal="true">
             <button type="button" class="result__close" aria-label="关闭" @click="closeResult">✕</button>
             <!--
@@ -871,16 +875,11 @@ onBeforeUnmount(() => {
 
 /* —— 结果弹窗 ---------------------------------------------------------- */
 
-/* 遮罩铺满视口、居中放结果卡；点遮罩本身（self）收起，回到底下的转盘。 */
+/* 遮罩本体在全局 `.overlay`；这里只剩层级和留白。
+   点遮罩本身（self）收起，回到底下的转盘。 */
 .result-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 24px 20px;
-  background: rgba(58, 47, 51, 0.34);
+  z-index: 80;
 }
 
 /*

@@ -26,6 +26,23 @@ export function pickRandom<T>(arr: T[]): T | undefined {
   return arr[Math.floor(Math.random() * arr.length)]
 }
 
+/**
+ * 数组里有就删、没有就加（原地修改）。
+ *
+ * 这段「查 indexOf → splice / push」在本项目里原本出现了**五遍**：
+ * 筛选抽屉的口味/分类、编辑页的口味/分类/餐段、食材页的已选食材。
+ * 五份代码一字不差，改一处忘一处就会出现「这个能反选、那个不能」。
+ *
+ * 原地修改（不返回新数组）是刻意的：调用方拿到的都是 `reactive` 里的
+ * 嵌套数组，`form.flavorTags = next` 会断开响应式链路，而这几个场景
+ * 都是「就地增删一项」。
+ */
+export function toggleInArray<T>(list: T[], value: T): void {
+  const idx = list.indexOf(value)
+  if (idx >= 0) list.splice(idx, 1)
+  else list.push(value)
+}
+
 /** 六色马卡龙 class 名，供风味标签使用（与 style.css 里的 --candy-* 对应） */
 const CANDY_PREFIX = 'tag--'
 

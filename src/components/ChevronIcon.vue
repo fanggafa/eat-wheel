@@ -1,0 +1,69 @@
+<script setup lang="ts">
+/**
+ * 折线箭头（chevron），默认朝下。
+ *
+ * ## 为什么是一个共享组件
+ *
+ * 这段 SVG 原本在五个地方各内联了一遍，五份的 `<path d>` 一模一样：
+ * 设置页的行尾、菜谱页的两处展开指示、买菜页每条便签的展开箭头、
+ * 转盘页筛选条的箭头。差异只有尺寸和描边粗细 —— 而这正是「同一个图标」
+ * 的典型症状：五份拷贝里只要有一份忘了改，两个箭头看起来就不一样粗细。
+ *
+ * 更要紧的是**为什么不用字符 `▾`**：这个字在部分中文字体里会落到全角字形上，
+ * 视觉上比旁边的文字粗一圈、还会把行高顶起来。这条道理原本写在三个文件
+ * 的注释里各一遍 —— 说明它本该只写一遍。
+ *
+ * ## 用 currentColor
+ *
+ * 颜色不设默认值，跟随父元素的 `color`：同一个箭头在设置页是灰的、
+ * 在买菜页展开时是主题色，那是宿主的事，不是图标的事。
+ *
+ * ## 旋转交给调用方
+ *
+ * `open` 为真时在这里转 180°，但如果调用方需要别的动画时长或方向，
+ * 直接给外层 class 加 `transform` 也行 —— 这个组件不锁死这件事。
+ */
+withDefaults(
+  defineProps<{
+    /** 边长，单位 px */
+    size?: number
+    /** 是否朝上（展开态） */
+    open?: boolean
+    /** 描边粗细 */
+    weight?: number
+  }>(),
+  { size: 12, open: false, weight: 1.8 },
+)
+</script>
+
+<template>
+  <svg
+    class="chevron"
+    :class="{ 'chevron--open': open }"
+    :viewBox="`0 0 12 12`"
+    :width="size"
+    :height="size"
+    aria-hidden="true"
+  >
+    <path
+      d="M2.5 4.5 6 8l3.5-3.5"
+      fill="none"
+      stroke="currentColor"
+      :stroke-width="weight"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </svg>
+</template>
+
+<style scoped>
+.chevron {
+  display: block;
+  flex: none;
+  transition: transform 0.18s ease;
+}
+
+.chevron--open {
+  transform: rotate(180deg);
+}
+</style>

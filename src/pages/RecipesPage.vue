@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
-import { useDishStore, useUiStore } from '@/stores'
+import { useDishStore } from '@/stores'
 import { CATEGORY_TAGS, FLAVOR_TAGS, MEAL_LABELS, type Dish } from '@/types'
-import { candyClass } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
+import { matchesDish } from '@/utils/filter'
 import DishCard from '@/components/DishCard.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import ChevronIcon from '@/components/ChevronIcon.vue'
 import PageHead from '@/components/PageHead.vue'
 import SearchBox from '@/components/SearchBox.vue'
 import DishActions from '@/components/DishActions.vue'
@@ -13,7 +16,6 @@ import FavoriteToggle from '@/components/FavoriteToggle.vue'
 
 const router = useRouter()
 const dishStore = useDishStore()
-const ui = useUiStore()
 
 const keyword = ref('')
 const flavor = ref('')
@@ -91,37 +93,40 @@ const source = computed(() => {
  * 菜谱页再放一行「水果/水产/肉禽」这种粗分桶，点下去筛选条件反而更含糊。
  */
 
-const filtered = computed(() => {
-  const kw = keyword.value.trim().toLowerCase()
-  return source.value.filter((d) => {
-    if (kw) {
-      const hitName = d.name.toLowerCase().includes(kw)
-      const hitIng = d.ingredientTags.some((i) => i.toLowerCase().includes(kw))
-      if (!hitName && !hitIng) return false
-    }
-    if (flavor.value && !d.flavorTags.includes(flavor.value)) return false
-    if (category.value && !d.categoryTags.includes(category.value)) return false
-    return true
-  })
-})
+/*
+ * 判据走 `matchesDish`，不在这里重写一遍 includes。
+ *
+ * 这一页和转盘页的区别只有**数据源**：这里可以是全部菜（含停用）、只看收藏，
+ * 转盘只迭代启用的菜。「一条菜命中没命中」是同一个问题，答案必须只有一份 ——
+ * 早先这里自建了一套单值判断（选择 chip 只存一个字符串），
+ * 于是同一组条件在两个页面会给出不同结果。
+ */
+const filtered = computed(() =>
+  source.value.filter((d) =>
+    matchesDish(d, {
+      keyword: keyword.value,
+      flavors: flavor.value ? [flavor.value] : [],
+      categories: category.value ? [category.value] : [],
+    }),
+  ),
+)
 
 const hasFilter = computed(() => Boolean(keyword.value.trim() || flavor.value || category.value))
 const hasAnyRecipe = computed(() => dishStore.dishes.length > 0)
-const favoriteCount = computed(() => dishStore.favorites.length)
-
-/**
- * 启停计数（1.9.5 从候选池页迁过来）。
+/*
+ * 计数全部读 store 的 getter，不在这里重算。
  *
- * 候选池页删掉时，它的「已启用 N」计数跟着一起没了 —— 用户报的
- * 「候选池去掉后，那个启停计数的功能没挪到菜谱页，修一下」就是这个。
+ * 这几个数原本在本页是 `dishes.length` / `enabledDishes.length` / 两者相减，
+ * 我的页又各写了一遍同样的推导。这类「同一个数算两遍」不会立刻出错，但会漂：
+ * 某天有人给收藏加了过滤条件，只改一处，两页显示的数字就不一致了。
  *
- * 两个数都要给出，因为只有其中一个说不清：只写「停用 2 道」看不出基数，
- * 只写「542 道」看不出有几道被关掉了。`disabledCount` 同时也是下面那枚
- * 「已停用」开关的徽标数字 —— 数字和入口是同一个东西的两面。
+ * 启停计数是 1.9.5 从候选池页迁过来的（候选池删掉时它的「已启用 N」跟着没了，
+ * 用户报「那个启停计数的功能没挪到菜谱页」）。两个数都要给出，因为只有其中一个
+ * 说不清：只写「停用 2 道」看不出基数，只写「542 道」看不出有几道被关掉了。
+ * `disabledCount` 同时也是下面那枚「已停用」开关的徽标数字 —— 数字和入口是
+ * 同一个东西的两面。
  */
-const totalCount = computed(() => dishStore.dishes.length)
-const enabledCount = computed(() => dishStore.enabledDishes.length)
-const disabledCount = computed(() => totalCount.value - enabledCount.value)
+const { totalCount, enabledCount, disabledCount, favoriteCount } = storeToRefs(dishStore)
 
 /**
  * 卡片上改完启用 / 收藏之后。
@@ -253,23 +258,7 @@ onMounted(() => {
               :aria-expanded="categoryExpanded"
               @click="categoryExpanded = !categoryExpanded"
             >
-              <svg
-                class="chip__arrow"
-                :class="{ 'chip__arrow--up': categoryExpanded }"
-                viewBox="0 0 12 12"
-                width="10"
-                height="10"
-                aria-hidden="true"
-              >
-                <path
-                  d="M2.5 4.5 6 8l3.5-3.5"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
+              <ChevronIcon class="chip__arrow" :size="10" :weight="1.7" :open="categoryExpanded" />
             </button>
           </div>
           <div v-if="categoryExpanded" class="filters__chips filters__chips--rest">
@@ -320,23 +309,7 @@ onMounted(() => {
               :aria-expanded="flavorExpanded"
               @click="flavorExpanded = !flavorExpanded"
             >
-              <svg
-                class="chip__arrow"
-                :class="{ 'chip__arrow--up': flavorExpanded }"
-                viewBox="0 0 12 12"
-                width="10"
-                height="10"
-                aria-hidden="true"
-              >
-                <path
-                  d="M2.5 4.5 6 8l3.5-3.5"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
+              <ChevronIcon class="chip__arrow" :size="10" :weight="1.7" :open="flavorExpanded" />
             </button>
           </div>
           <div v-if="flavorExpanded" class="filters__chips filters__chips--rest">
@@ -356,29 +329,23 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-if="!hasAnyRecipe" class="card empty">
-      <div class="empty__icon">📖</div>
+    <EmptyState v-if="!hasAnyRecipe" card>
+      <template #icon>📖</template>
       <p>还没有菜谱</p>
       <p class="small">在「食材」里挑几样食材，就能把喜欢的做法收进来</p>
-      <router-link to="/ingredients" class="btn btn--soft btn--sm" style="margin-top: 14px">
-        去挑食材
-      </router-link>
-    </div>
+      <template #action>
+        <router-link to="/ingredients" class="btn btn--soft btn--sm">去挑食材</router-link>
+      </template>
+    </EmptyState>
 
-    <div v-else-if="!filtered.length" class="card empty">
-      <div class="empty__icon">🔍</div>
+    <EmptyState v-else-if="!filtered.length" card>
+      <template #icon>🔍</template>
       <p>{{ onlyFavorite ? '还没有收藏的菜' : '筛选无结果' }}</p>
       <p class="small">{{ onlyFavorite ? '点卡片右上角的星星就能收藏' : '换个关键词或清空筛选再试试' }}</p>
-      <button
-        v-if="hasFilter"
-        type="button"
-        class="btn btn--soft btn--sm"
-        style="margin-top: 14px"
-        @click="clearFilters"
-      >
-        清空筛选
-      </button>
-    </div>
+      <template v-if="hasFilter" #action>
+        <button type="button" class="btn btn--soft btn--sm" @click="clearFilters">清空筛选</button>
+      </template>
+    </EmptyState>
 
     <div v-else class="list">
         <DishCard
@@ -721,21 +688,14 @@ onMounted(() => {
 /*
  * 「更多 / 收起」的箭头。
  *
- * 早先用的是字符 `▾`（U+25BE）：它跟着正文字体渲染，在不同机型上
- * 粗细、基线、留白全不一样，而且比旁边的字低半格 —— 看起来像掉了个标点。
- * 换成 svg 折线后，粗细和圆头由自己定，rotate 起来也不会糊。
+ * 图标本体是 `ChevronIcon`（那段折线 SVG 原本在本页内联了两份、
+ * 全项目五份）。这里只管位置：`margin-top: 1px` 是让它和 11px 的文字
+ * 在视觉中线上对齐 —— 早先用字符 `▾`（U+25BE）时它会往下掉半格，
+ * 因为它跟着正文字体的基线走。
  */
 .chip__arrow {
   flex-shrink: 0;
-  width: 11px;
-  height: 11px;
-  display: block;
   margin-top: 1px;
-  transition: transform 0.16s ease;
-}
-
-.chip__arrow--up {
-  transform: rotate(180deg);
 }
 
 .list {
@@ -755,16 +715,5 @@ onMounted(() => {
 .recipe:active {
   transform: scale(0.99);
   box-shadow: var(--shadow-lift);
-}
-
-/*
- * 收藏按钮。
- *
- * 视觉本体是全局的 `.favbtn`（见 style.css）：空心星 = 没收藏，满色渐变星 =
- * 已收藏。这里只负责卡片里的位置 —— 卡片右上有 2px 内缩，按钮要往外顶一点
- * 才和标题的左边缘对称，不然整张卡片看起来是往左歪的。
- */
-.recipe__fav {
-  margin: -4px -4px 0 0;
 }
 </style>

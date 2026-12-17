@@ -5,6 +5,8 @@ import { useDishStore, useUiStore } from '@/stores'
 import { MEAL_LABELS, MEAL_ORDER, type MealTime } from '@/types'
 import { PREP_GROUP_LABELS } from '@/utils/shopping'
 import PageHead from '@/components/PageHead.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import ChevronIcon from '@/components/ChevronIcon.vue'
 
 /**
  * 清单页：一份「这顿吃什么」，每条记录点开就是这道菜要买的料。
@@ -179,10 +181,10 @@ function planHasDish(plan: { dishId: string }): boolean {
         </span>
       </div>
 
-      <p v-if="!hasPlans" class="empty card">
+      <EmptyState v-if="!hasPlans" card>
         还没有记下要做的菜。去<a class="empty__link" href="#/">转盘</a>转一道，
         点结果卡上的「记下来」，或者去<a class="empty__link" href="#/recipes">菜谱</a>里挑。
-      </p>
+      </EmptyState>
 
       <!--
         点行展开它的清单，点页面空白收起（监听在 window 上，见 onDocumentClick）。
@@ -220,23 +222,7 @@ function planHasDish(plan: { dishId: string }): boolean {
                     {{ row.group.doneCount }}/{{ row.group.needCount }}
                   </span>
                   <span v-else class="plan__progress plan__progress--none">无需采购</span>
-                  <svg
-                    class="plan__arrow"
-                    :class="{ 'plan__arrow--up': openIds.has(row.plan.id) }"
-                    viewBox="0 0 12 12"
-                    width="12"
-                    height="12"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M2.5 4.5 6 8l3.5-3.5"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.8"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
+                  <ChevronIcon class="plan__arrow" :open="openIds.has(row.plan.id)" />
                 </button>
 
                 <!--
@@ -357,6 +343,15 @@ function planHasDish(plan: { dishId: string }): boolean {
   border-radius: 10px;
 }
 
+/*
+ * 买菜页的空态比别处紧一档（20px vs 全局 36px）。
+ *
+ * 这是**密度差异，不是重复**：其余五处的空态占着半屏空白页，
+ * 值得用大留白把「这里什么都没有」说清楚；而这里是「这顿吃什么」区块内部、
+ * 记下第一道菜之后就再也不出现的一句话提示，撑太高反而把区块推得不像空。
+ *
+ * 全局 `.empty` 仍是唯一的基础定义（字号、居中等），这里只覆盖留白和字号。
+ */
 .empty {
   padding: 20px 16px;
   font-size: 13px;
@@ -365,6 +360,7 @@ function planHasDish(plan: { dishId: string }): boolean {
   text-align: center;
 }
 
+/* 「去转盘」「去菜谱」这两个行内链接：它们是空态里唯一能点的地方。 */
 .empty__link {
   color: var(--primary);
   font-weight: 600;
@@ -490,11 +486,6 @@ function planHasDish(plan: { dishId: string }): boolean {
 .plan__arrow {
   flex-shrink: 0;
   color: var(--muted);
-  transition: transform 0.18s ease;
-}
-
-.plan__arrow--up {
-  transform: rotate(180deg);
 }
 
 /*
@@ -687,8 +678,13 @@ function planHasDish(plan: { dishId: string }): boolean {
 }
 
 /*
- * 标题样式和详情页「食材准备」的 `.prepgroup__title` 对齐 ——
- * 同一套分类在两个页面各画一套样式就迟早会不一样。
+ * 分组标题：**故意**和详情页的 `.prepgroup__title` 不同。
+ *
+ * 两处都写着「主料 / 配料 / 调料」，但承担的任务不一样：
+ * 详情页那是配料表的段落小标，读者已经在看这道菜了，安静即可（灰、600）；
+ * 买菜页这里是你正拎着袋子逐行核对时的分界，要一眼扫到（主题色、700）。
+ * 早先这行注释声称「和 `.prepgroup__title` 对齐」—— 那是假话，
+ * 两边的数值从来就没一样过；写在这里免得下一个人照着注释去改错。
  */
 .bucket__title {
   font-size: 12px;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useDishStore, useUiStore } from '@/stores'
 import PageHead from '@/components/PageHead.vue'
 import ListRow from '@/components/ListRow.vue'
@@ -49,8 +50,14 @@ const latestFavorite = computed(() => {
   return list.length === 1 ? list[0].name : `最近：${list[0].name}`
 })
 
-/* 候选池里被停用的数量：它解释了「全部」和「能转的」为什么会不一样。 */
-const disabledCount = computed(() => dishStore.dishes.length - dishStore.enabledDishes.length)
+/*
+ * 四个计数统一从 store 读，本页不自己推。
+ *
+ * 原来这里写着 `dishes.length - enabledDishes.length` 算停用数，
+ * 菜谱页又照着算了一遍；收藏数也是两处各写一次。同一个数在两处推导，
+ * 改了一处就漂 —— 而用户看到的是同一份数据的两个答案。
+ */
+const { totalCount, enabledCount, disabledCount, favoriteCount } = storeToRefs(dishStore)
 
 /*
  * 收藏占比，用来给收藏卡配一条进度条。
@@ -60,10 +67,9 @@ const disabledCount = computed(() => dishStore.dishes.length - dishStore.enabled
  * 不该出现「0%」这种看起来像没生效的数字。
  */
 const favoriteRatio = computed(() => {
-  const total = dishStore.dishes.length
-  if (!total) return 0
-  const pct = Math.round((dishStore.favorites.length / total) * 100)
-  if (!dishStore.favorites.length) return 0
+  if (!totalCount.value) return 0
+  const pct = Math.round((favoriteCount.value / totalCount.value) * 100)
+  if (!favoriteCount.value) return 0
   return Math.min(100, Math.max(1, pct))
 })
 </script>
@@ -114,7 +120,7 @@ const favoriteRatio = computed(() => {
     <section class="stats">
       <router-link to="/recipes" class="stat card">
         <span class="stat__icon" aria-hidden="true">★</span>
-        <span class="stat__num">{{ dishStore.favorites.length }}</span>
+        <span class="stat__num">{{ favoriteCount }}</span>
         <span class="stat__label">收藏菜谱</span>
         <span class="stat__hint">{{ latestFavorite }}</span>
         <span class="stat__foot">
@@ -126,11 +132,11 @@ const favoriteRatio = computed(() => {
 
       <router-link to="/recipes" class="stat card">
         <span class="stat__icon" aria-hidden="true">◎</span>
-        <span class="stat__num">{{ dishStore.enabledDishes.length }}</span>
+        <span class="stat__num">{{ enabledCount }}</span>
         <span class="stat__label">能转的菜</span>
         <span class="stat__hint">{{ disabledCount ? `停用 ${disabledCount} 道` : '全部启用中' }}</span>
         <span class="stat__foot">
-          <span class="stat__sub">共 {{ dishStore.dishes.length }} 道</span>
+          <span class="stat__sub">共 {{ totalCount }} 道</span>
         </span>
       </router-link>
     </section>

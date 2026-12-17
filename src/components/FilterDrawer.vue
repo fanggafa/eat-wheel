@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, reactive, watch } from 'vue'
-import { CATEGORY_TAGS, FLAVOR_TAGS, type WheelFilters } from '@/types'
+import { CATEGORY_TAGS, DISH_MEAL_TIMES, FLAVOR_TAGS, MEAL_LABELS, type WheelFilters } from '@/types'
+import { toggleInArray } from '@/utils/common'
 
 const props = defineProps<{ visible: boolean; filters: WheelFilters }>()
 const emit = defineEmits<{
@@ -9,11 +10,23 @@ const emit = defineEmits<{
   (e: 'reset', filters: WheelFilters): void
 }>()
 
+/*
+ * 餐段选项由 `DISH_MEAL_TIMES` 派生，不手写。
+ *
+ * 这里原本手写了一串 `['全部','早餐','午餐','晚餐']`，与权威表重复；
+ * 改成派生后，以后增删餐段这里自动跟上。
+ *
+ * **为什么不是 `MEAL_ORDER`**：那个常量有四档（含夜宵），它描述的是
+ * **便签**能标在哪一餐（买菜页的「早餐/午餐/晚餐/夜宵」分组）。
+ * 而「一道菜属于哪几餐」是另一件事，由 `DISH_MEAL_TIMES` 表达 —— 三餐，无夜宵。
+ * 用 `MEAL_ORDER` 派生会多出一个「夜宵」选项，而菜谱表里没有任何菜带夜宵标记
+ * （实测 888 条数据零命中），点了就是「0 道」，看起来像坏了。
+ *
+ * 两个常量的差别正是这一处最容易搞错的地方，所以写在这里而不是省掉注释。
+ */
 const MEAL_OPTIONS: Array<{ value: WheelFilters['mealTime']; label: string }> = [
   { value: '', label: '全部' },
-  { value: 'breakfast', label: '早餐' },
-  { value: 'lunch', label: '午餐' },
-  { value: 'dinner', label: '晚餐' },
+  ...DISH_MEAL_TIMES.map((m) => ({ value: m as WheelFilters['mealTime'], label: MEAL_LABELS[m] })),
 ]
 
 const draft = reactive<WheelFilters>({
@@ -80,10 +93,7 @@ onBeforeUnmount(() => {
 })
 
 function toggle(key: 'flavors' | 'categories', value: string): void {
-  const list = draft[key]
-  const idx = list.indexOf(value)
-  if (idx >= 0) list.splice(idx, 1)
-  else list.push(value)
+  toggleInArray(draft[key], value)
 }
 
 function reset(): void {
@@ -101,7 +111,7 @@ function apply(): void {
 
 <template>
   <transition name="drawer">
-    <div v-if="visible" class="drawer-mask" @click.self="emit('close')">
+    <div v-if="visible" class="drawer-mask overlay" @click.self="emit('close')">
       <section class="drawer" role="dialog" aria-label="筛选">
         <header class="drawer__head">
           <h2>筛选菜品</h2>
@@ -182,18 +192,15 @@ function apply(): void {
 </template>
 
 <style scoped>
-/* 弹层居中，不再贴底。
-   贴底时内容一长就把「确定」按钮推出视口，手指够不到 —— 弹层的操作按钮
-   必须始终在屏幕内。居中 + 自身滚动，头部标题和底部按钮都留在可见区。 */
+/*
+ * 遮罩本体在全局 `.overlay`（fixed 铺满 + 居中 + 底色）。
+ *
+ * 这里只剩层级和留白。抽屉是最底层弹层（60）：它展开时背后是转盘，
+ * 而结果卡（80）和确认框（90）都能压在它上面。
+ */
 .drawer-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(58, 47, 51, 0.34);
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 24px 16px;
+  z-index: 60;
 }
 
 .drawer {
@@ -203,7 +210,9 @@ function apply(): void {
   background: var(--card);
   border-radius: 22px;
   /* max-height:100% = 遮罩高度减去上下 24px 内边距，弹层永远不超出屏幕；
-     内容超出时由 .drawer__body 自己滚动，底部按钮始终留在可见区。 */
+     内容超出时由 .drawer__body 自己滚动，底部按钮始终留在可见区。
+     弹层之所以居中而不是贴底：贴底时内容一长就把「确定」推出视口，
+     手指够不到 —— 而弹层的操作按钮必须始终在屏幕内。 */
   max-height: 100%;
   display: flex;
   flex-direction: column;

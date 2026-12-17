@@ -2,11 +2,13 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDishStore, useUiStore } from '@/stores'
+import { ERR_PRESET_LOCKED } from '@/db'
 import { MEAL_LABELS, MEAL_ORDER } from '@/types'
 import { candyClass } from '@/utils/common'
 import { dishIcon } from '@/utils/dish-icon'
 import { PREP_GROUP_LABELS, groupPrep } from '@/utils/shopping'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import TopBar from '@/components/TopBar.vue'
 import DishActions from '@/components/DishActions.vue'
 
@@ -96,7 +98,7 @@ const confirmingRemove = ref(false)
 function askRemoveRecipe(): void {
   if (!recipe.value) return
   if (recipe.value.isPreset) {
-    ui.showToast('预设菜品不可删除')
+    ui.showToast(ERR_PRESET_LOCKED)
     return
   }
   confirmingRemove.value = true
@@ -187,8 +189,8 @@ onMounted(() => {
         <template v-if="prepCount">
           <div v-for="section in prepSections" :key="section.key" class="prepgroup">
             <h4 class="prepgroup__title">{{ section.label }}</h4>
-            <ul class="prep">
-              <li v-for="(item, i) in section.items" :key="i" class="prep__item">
+            <ul class="prep dot-list">
+              <li v-for="(item, i) in section.items" :key="i">
                 {{ item.rawName }}<template v-if="item.amount">：{{ item.amount }}</template>
               </li>
             </ul>
@@ -210,7 +212,7 @@ onMounted(() => {
 
       <section v-if="tipLines.length" class="card block">
         <h3 class="block__title">小贴士</h3>
-        <ul class="tips">
+        <ul class="tips dot-list">
           <li v-for="(tip, i) in tipLines" :key="i">{{ tip }}</li>
         </ul>
       </section>
@@ -229,12 +231,14 @@ onMounted(() => {
       现在用 `dishStore.loaded` 把时序分开：没读完什么都不显示（TopBar 还在，
       不会白屏），读完且确实没有才说找不到。
     -->
-    <div v-else-if="dishStore.loaded" class="card empty">
-      <div class="empty__icon">🍽️</div>
+    <EmptyState v-else-if="dishStore.loaded" card>
+      <template #icon>🍽️</template>
       <p>没有找到这道菜谱</p>
       <p class="small">可能已经被删除了</p>
-      <router-link to="/recipes" class="btn btn--soft btn--sm" style="margin-top: 14px">回菜谱列表</router-link>
-    </div>
+      <template #action>
+        <router-link to="/recipes" class="btn btn--soft btn--sm">回菜谱列表</router-link>
+      </template>
+    </EmptyState>
 
     <ConfirmDialog
       :open="confirmingRemove"
@@ -363,24 +367,36 @@ onMounted(() => {
   line-height: 1.7;
 }
 
-.prep {
+/*
+ * 「·」点列表：食材准备和小贴士共用。
+ *
+ * 两处原本各写一套完全相同的 `position: relative` + `::before { content: '·' }`，
+ * 连 `left: 2px` 和兜底色都一模一样 —— 是同一个排版决定画了两遍。
+ * 容器之间的差异（字号、行高、颜色）留在各自的类上，只把点这个共同部分放这里。
+ *
+ * 为什么是「·」而不是圆形项目符号：和截图里的排版一致，也不会比正文更抢眼。
+ */
+.dot-list {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 14px;
-  line-height: 1.8;
 }
 
-.prep__item {
+.dot-list > li {
   position: relative;
   padding-left: 14px;
 }
 
-.prep__item::before {
+.dot-list > li::before {
   content: '·';
   position: absolute;
   left: 2px;
   color: var(--ink-3, #9a8f8a);
+}
+
+.prep {
+  font-size: 14px;
+  line-height: 1.8;
 }
 
 .steps {
@@ -400,26 +416,9 @@ onMounted(() => {
 }
 
 .tips {
-  margin: 0;
-  padding: 0;
-  list-style: none;
   font-size: 13px;
   line-height: 1.8;
   color: var(--ink-2);
-}
-
-/* 小贴士与「食材准备」用同一个 · 前缀：
-   三块都用点而不是圆形项目符号，和截图里的排版一致，也不会比正文更抢眼。 */
-.tips li {
-  position: relative;
-  padding-left: 14px;
-}
-
-.tips li::before {
-  content: '·';
-  position: absolute;
-  left: 2px;
-  color: var(--ink-3, #9a8f8a);
 }
 
 .tips li + li {
